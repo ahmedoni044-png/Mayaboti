@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#3306B6D4">
+    <item>
+        <layer-list>
+            <!-- Colorful iridescent ice crystal body -->
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFFFFF"
+                        android:centerColor="#CCFBF1"
+                        android:endColor="#BAE6FD" />
+                    <corners android:radius="16dp" />
+                    <stroke
+                        android:width="1.4dp"
+                        android:color="#5EEAD4" />
+                </shape>
+            </item>
+            <!-- Mirror-bright upper-half specular reflection -->
+            <item
+                android:left="2dp"
+                android:top="2dp"
+                android:right="2dp"
+                android:bottom="22dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#EBFFFFFF"
+                        android:endColor="#18FFFFFF" />
+                    <corners
+                        android:topLeftRadius="14dp"
+                        android:topRightRadius="14dp"
+                        android:bottomLeftRadius="6dp"
+                        android:bottomRightRadius="6dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>
