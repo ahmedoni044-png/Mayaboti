@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">আমার টুইন</string>
+    <string name="accessibility_service_description">ভয়েস কমান্ডে অ্যাপ বন্ধ করা, হোমে যাওয়া, ব্যাক করা ও রিসেন্ট অ্যাপ দেখার জন্য আমার টুইন Accessibility সার্ভিস।</string>
 </resources>
