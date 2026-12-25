@@ -89,11 +89,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে ভাই, একটু পরে দেখছি"
 
         private val VOICE_PRESETS = listOf(
-            VoicePreset(0, "Kore", "কোরে (নারী)", 1.00f, 1.00f, 1.25f, 1.00f, "আসসালামু আলাইকুম, আমি কোরে। আমি আপনার সাথে স্পষ্ট নারী কণ্ঠে কথা বলবো।"),
-            VoicePreset(1, "Aoede", "আয়োড (নারী)", 1.08f, 0.94f, 1.32f, 0.96f, "হ্যালো, আমি আয়োড। আমি কোমল ও মিষ্টি নারী কণ্ঠে কথা বলছি।"),
-            VoicePreset(2, "Zephyr", "জেফির (নারী)", 1.15f, 1.08f, 1.38f, 1.05f, "হ্যালো! আমি জেফির, উজ্জ্বল ও প্রাণবন্ত নারী কণ্ঠে বলছি।"),
+            VoicePreset(0, "Kore", "কোরে (নারী)", 0.96f, 1.05f, 1.02f, 1.04f, "আসসালামু আলাইকুম, আমি মায়াবতী। আমি স্পষ্ট ও স্মার্ট তরুণী কণ্ঠে কথা বলবো।"),
+            VoicePreset(1, "Aoede", "আয়োড (নারী)", 0.90f, 0.98f, 0.95f, 0.98f, "হ্যালো, আমি মায়াবতী। আমি শান্ত ও পরিপক্ব নারী কণ্ঠে কথা বলছি।"),
+            VoicePreset(2, "Zephyr", "জেফির (নারী)", 1.00f, 1.09f, 1.08f, 1.06f, "হ্যালো! আমি মায়াবতী, সতেজ ও চটপটে কণ্ঠে বলছি।"),
             VoicePreset(3, "Puck", "পাক (পুরুষ)", 0.80f, 1.03f, 0.98f, 1.04f, "আসসালামু আলাইকুম, আমি পাক। আমি চটপটে পুরুষ কণ্ঠে কথা বলবো।"),
-            VoicePreset(4, "Charon", "ক্যারন (পুরুষ)", 0.68f, 0.92f, 0.80f, 0.94f, "আসসালামু আলাইকুম, আমি ক্যারন। আমি গম্ভীর পুরুষ কণ্ঠে কথা বলছি।")
+            VoicePreset(4, "Charon", "ক্যারন (পুরুষ)", 0.68f, 0.94f, 0.80f, 0.94f, "আসসালামু আলাইকুম, আমি ক্যারন। আমি গম্ভীর পুরুষ কণ্ঠে কথা বলছি।")
         )
     }
 
@@ -134,6 +134,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var isVoiceSessionActive = false
     private var isWaitingForReply = false
     private var isHttpInFlight = false
+
     private var serverUrl = DEFAULT_SERVER_URL
     private var autoPipEnabled = true
     private var suppressAutoPipOnce = false
@@ -207,7 +208,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             pendingCallQuery = ""
             pendingCallLabel = ""
             pendingCallFallbackUrl = ""
-
             if (contactsGranted && query.isNotEmpty()) {
                 val res = AppLauncherHelper.openAppAutomatically(
                     context = this,
@@ -230,6 +230,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         mainRootLayout = findViewById(R.id.mainRootLayout)
         headerBar = findViewById(R.id.headerBar)
         inputRow = findViewById(R.id.inputRow)
+
         initialLeft = mainRootLayout.paddingLeft
         initialTop = mainRootLayout.paddingTop
         initialRight = mainRootLayout.paddingRight
@@ -290,7 +291,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         userName = prefs.getString(LoginActivity.KEY_USER_NAME, DEFAULT_PERSONA_NAME)
             ?.ifBlank { DEFAULT_PERSONA_NAME } ?: DEFAULT_PERSONA_NAME
         isGuest = prefs.getBoolean(LoginActivity.KEY_IS_GUEST, true)
-
         val userPhone = prefs.getString(LoginActivity.KEY_USER_PHONE, "").orEmpty()
         val userDistrict = prefs.getString(LoginActivity.KEY_USER_DISTRICT, "").orEmpty()
 
@@ -305,7 +305,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         serverUrl = if (savedUrl.contains("ais-dev-")) DEFAULT_SERVER_URL else savedUrl
         autoPipEnabled = prefs.getBoolean(KEY_AUTO_PIP, true)
         selectedVoicePresetId = prefs.getInt(KEY_VOICE_PRESET_ID, 0).coerceIn(0, VOICE_PRESETS.lastIndex)
-
         prefs.edit().putBoolean(KEY_AUTO_LISTEN, true).apply()
 
         etServerUrl.setText(serverUrl)
@@ -313,7 +312,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         cbAutoPip.isChecked = autoPipEnabled
         highlightVoiceButtons(selectedVoicePresetId)
         updateAccessibilityButtonLabel()
-
         loadUserHistory()
 
         btnToggleSettings.setOnClickListener {
@@ -496,8 +494,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         stopAllAudioPlayback()
         val mySeq = playbackSeq.get()
         val endpoint = "$serverUrl/api/twin/tts"
-        val previewMp3 = File(cacheDir, "tts_v2_preview_${preset.voiceName}.mp3")
-        val previewWav = File(cacheDir, "tts_v2_preview_${preset.voiceName}.wav")
+        val previewMp3 = File(cacheDir, "tts_v3_preview_${preset.voiceName}.mp3")
+        val previewWav = File(cacheDir, "tts_v3_preview_${preset.voiceName}.wav")
 
         if (isPreview) {
             tvStatus.text = "ভয়েস লোড হচ্ছে: ${preset.label}..."
@@ -564,9 +562,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val source = conn.getHeaderField("X-TTS-Source").orEmpty().lowercase()
                 val ext = if (contentType.contains("mpeg") || contentType.contains("mp3")) "mp3" else "wav"
                 val targetFile = if (isPreview) {
-                    File(cacheDir, "tts_v2_preview_${voiceName}.$ext")
+                    File(cacheDir, "tts_v3_preview_${voiceName}.$ext")
                 } else {
-                    File(cacheDir, "tts_v2_reply_${mySeq % 4}.$ext")
+                    File(cacheDir, "tts_v3_reply_${mySeq % 4}.$ext")
                 }
                 val bytes = conn.inputStream.use { it.readBytes() }
                 if (bytes.size < 100) {
@@ -626,7 +624,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     true
                 }
                 prepare()
-                // Fallback Google Bengali MP3-এ ৩টি আলাদা নারী ও ২টি পুরুষ কণ্ঠ বানাতে পিচ ও স্পিড সেট করা হচ্ছে
                 if (source != "gemini") {
                     try {
                         playbackParams = PlaybackParams()
@@ -832,7 +829,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             }
         } catch (_: Exception) {}
-
         getSharedPreferences(LoginActivity.PREFS_NAME, MODE_PRIVATE)
             .edit()
             .remove(LoginActivity.KEY_USER_UID)
@@ -842,7 +838,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .remove(LoginActivity.KEY_USER_DISTRICT)
             .remove(LoginActivity.KEY_IS_GUEST)
             .apply()
-
         startActivity(Intent(this, LoginActivity::class.java))
         finish()
     }
@@ -862,7 +857,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val content = obj.optString("content")
                 if (content.isNotBlank()) {
                     history.add(role to content)
-                    val label = if (role == "user") "আপনি" else "টুইন"
+                    val label = if (role == "user") "আপনি" else "মায়াবতী"
                     if (sb.isNotEmpty()) sb.append("\n\n")
                     sb.append("$label: $content")
                 }
@@ -969,7 +964,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         return
                     }
                     if (isWaitingForReply) return
-
                     consecutiveMicErrors++
                     val hardError = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                         error == SpeechRecognizer.ERROR_CLIENT ||
@@ -979,7 +973,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         needsRecognizerReset = true
                         consecutiveMicErrors = 0
                     }
-
                     val delay = when (error) {
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 900L
                         SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_SERVER -> 1000L
@@ -1106,9 +1099,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {}
         isListening = false
         scheduleReplyWatchdog(70000L)
-
         appendMessage("আপনি", message)
-        tvStatus.text = "টুইন ভাবছে..."
+        tvStatus.text = "মায়াবতী ভাবছে..."
         btnSend.isEnabled = false
 
         val endpoint = "$serverUrl/api/twin/chat"
@@ -1153,7 +1145,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                     put("history", historyArr)
                 }
-
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 60000
@@ -1164,11 +1155,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         setRequestProperty("Authorization", "Bearer $idToken")
                     }
                 }
-
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
                     writer.write(payload.toString())
                 }
-
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                 val rawResponse = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use {
@@ -1195,12 +1184,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     history.add("user" to message)
                     history.add("assistant" to reply)
                     saveUserHistory()
-
                     btnSend.isEnabled = true
-                    appendMessage("টুইন", reply)
+                    appendMessage("মায়াবতী", reply)
 
                     val inPipNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-
                     var hasLaunchAction = false
                     if (actions != null) {
                         for (i in 0 until actions.length()) {
@@ -1255,13 +1242,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 }
                             }
                         }
-
                         if (!isDialerNameNeedingPerm) {
                             val shouldEnterPip = isVoiceSessionActive &&
                                 autoPipEnabled &&
                                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                                 !inPipNow
-
                             if (shouldEnterPip) {
                                 suppressAutoPipOnce = false
                                 updatePipParams()
@@ -1270,7 +1255,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 suppressAutoPipOnce = true
                                 updatePipParams()
                             }
-
                             val delayMs = if (shouldEnterPip) 250L else 0L
                             mainHandler.postDelayed({
                                 if (isFinishing || isDestroyed) return@postDelayed
@@ -1303,7 +1287,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                     } else {
                         tvStatus.text = if (isVoiceSessionActive) {
-                            "টুইন বলছে... শেষ হলেই আবার শুনবে"
+                            "মায়াবতী বলছে... শেষ হলেই আবার শুনবে"
                         } else {
                             "প্রস্তুত — মাইকে চাপ দিয়ে বাংলায় বলুন"
                         }
