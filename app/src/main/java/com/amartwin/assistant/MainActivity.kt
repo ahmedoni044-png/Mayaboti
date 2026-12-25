@@ -20,6 +20,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.firebase.FirebaseApp
@@ -40,7 +42,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_AUTO_LISTEN = "auto_listen"
         private const val KEY_THEME_ID = "app_theme_id"
-        private const val DEFAULT_SERVER_URL = "https://ais-dev-y7xm42gjhes7d4dugtmcab-171776726991.asia-northeast1.run.app"
+        private const val DEFAULT_SERVER_URL = "https://amar-twin-server.onrender.com"
         private const val DEFAULT_PERSONA_NAME = "Mostakim Ahamed"
         private const val PERSONA_NICKNAME = ""
         private const val PERSONA_TONE = "আন্তরিক ও ঘরোয়া"
@@ -91,6 +93,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         setContentView(R.layout.activity_main)
 
         mainRootLayout = findViewById(R.id.mainRootLayout)
+        val initialLeft = mainRootLayout.paddingLeft
+        val initialTop = mainRootLayout.paddingTop
+        val initialRight = mainRootLayout.paddingRight
+        val initialBottom = mainRootLayout.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(mainRootLayout) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                initialLeft + bars.left,
+                initialTop + bars.top,
+                initialRight + bars.right,
+                initialBottom + bars.bottom
+            )
+            insets
+        }
+
         tvAppTitle = findViewById(R.id.tvAppTitle)
         tvAccount = findViewById(R.id.tvAccount)
         tvStatus = findViewById(R.id.tvStatus)
@@ -129,7 +146,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "গেস্ট মোড"
         }
 
-        serverUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
+        val savedUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
+        serverUrl = if (savedUrl.contains("ais-dev-")) DEFAULT_SERVER_URL else savedUrl
         autoListenAfterReply = prefs.getBoolean(KEY_AUTO_LISTEN, false)
         etServerUrl.setText(serverUrl)
         cbAutoListen.isChecked = autoListenAfterReply
@@ -319,11 +337,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val bnResult = tts?.setLanguage(Locale("bn", "BD"))
-            ttsReady = bnResult != TextToSpeech.LANG_MISSING_DATA &&
-                bnResult != TextToSpeech.LANG_NOT_SUPPORTED
+            val bnBdResult = tts?.setLanguage(Locale("bn", "BD"))
+            var ready = bnBdResult != TextToSpeech.LANG_MISSING_DATA &&
+                bnBdResult != TextToSpeech.LANG_NOT_SUPPORTED
+            if (!ready) {
+                val bnInResult = tts?.setLanguage(Locale("bn", "IN"))
+                ready = bnInResult != TextToSpeech.LANG_MISSING_DATA &&
+                    bnInResult != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            ttsReady = ready
             if (!ttsReady) {
-                ttsReady = tts?.setLanguage(Locale("bn", "IN")) != TextToSpeech.LANG_NOT_SUPPORTED
+                runOnUiThread {
+                    tvStatus.text = "ফোনের TTS সেটিংস থেকে বাংলা ভয়েস ডাউনলোড করুন"
+                }
             }
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
@@ -335,6 +361,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {}
             })
+        } else {
+            ttsReady = false
         }
     }
 
@@ -437,7 +465,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val endpoint = "$serverUrl/api/twin/chat"
         val snapshotHistory = history.takeLast(8).toList()
 
-        // Firebase সাইন ইন থাকলে বর্তমান ইউজারের ID টোকেন সাথে পাঠাবে
         if (!isGuest && FirebaseApp.getApps(this).isNotEmpty()) {
             val currentUser = FirebaseAuth.getInstance().currentUser
             if (currentUser != null) {
@@ -480,8 +507,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 20000
-                    readTimeout = 20000
+                    connectTimeout = 60000
+                    readTimeout = 60000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     if (!idToken.isNullOrEmpty()) {
@@ -545,11 +572,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 runOnUiThread {
                     btnSend.isEnabled = true
                     tvStatus.text = "ইন্টারনেট বা সার্ভার সংযোগ পরীক্ষা করুন"
-                    appendMessage("সতর্কতা", "সার্ভারে যুক্ত হওয়া যায়নি। সেটিংস থেকে সার্ভার লিংক যাচাই করুন।")
+                    appendMessage("সতর্কতা", "সার্ভারে যুক্ত হওয়া যায়নি (${e.javaClass.simpleName})। একটু পর আবার চেষ্টা করুন।")
                 }
             }
         }
