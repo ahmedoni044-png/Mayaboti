@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -61,9 +62,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val id: Int,
         val voiceName: String,
         val label: String,
+        val mp3Pitch: Float,
+        val mp3Speed: Float,
         val fallbackPitch: Float,
         val fallbackRate: Float,
         val previewText: String
+    )
+
+    private data class FetchTtsResult(
+        val file: File,
+        val source: String
     )
 
     companion object {
@@ -81,11 +89,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে ভাই, একটু পরে দেখছি"
 
         private val VOICE_PRESETS = listOf(
-            VoicePreset(0, "Kore", "কোরে (নারী)", 1.25f, 1.00f, "আসসালামু আলাইকুম, আমি কোরে। আমি আপনার সাথে স্পষ্ট নারী কণ্ঠে কথা বলবো।"),
-            VoicePreset(1, "Aoede", "আয়োড (নারী)", 1.32f, 0.96f, "হ্যালো, আমি আয়োড। আমি কোমল ও মিষ্টি নারী কণ্ঠে কথা বলছি।"),
-            VoicePreset(2, "Zephyr", "জেফির (নারী)", 1.38f, 1.05f, "হ্যালো! আমি জেফির, উজ্জ্বল ও প্রাণবন্ত নারী কণ্ঠে বলছি।"),
-            VoicePreset(3, "Puck", "পাক (পুরুষ)", 0.98f, 1.04f, "আসসালামু আলাইকুম, আমি পাক। আমি চটপটে পুরুষ কণ্ঠে কথা বলবো।"),
-            VoicePreset(4, "Charon", "ক্যারন (পুরুষ)", 0.80f, 0.94f, "আসসালামু আলাইকুম, আমি ক্যারন। আমি গম্ভীর পুরুষ কণ্ঠে কথা বলছি।")
+            VoicePreset(0, "Kore", "কোরে (নারী)", 1.00f, 1.00f, 1.25f, 1.00f, "আসসালামু আলাইকুম, আমি কোরে। আমি আপনার সাথে স্পষ্ট নারী কণ্ঠে কথা বলবো।"),
+            VoicePreset(1, "Aoede", "আয়োড (নারী)", 1.08f, 0.94f, 1.32f, 0.96f, "হ্যালো, আমি আয়োড। আমি কোমল ও মিষ্টি নারী কণ্ঠে কথা বলছি।"),
+            VoicePreset(2, "Zephyr", "জেফির (নারী)", 1.15f, 1.08f, 1.38f, 1.05f, "হ্যালো! আমি জেফির, উজ্জ্বল ও প্রাণবন্ত নারী কণ্ঠে বলছি।"),
+            VoicePreset(3, "Puck", "পাক (পুরুষ)", 0.80f, 1.03f, 0.98f, 1.04f, "আসসালামু আলাইকুম, আমি পাক। আমি চটপটে পুরুষ কণ্ঠে কথা বলবো।"),
+            VoicePreset(4, "Charon", "ক্যারন (পুরুষ)", 0.68f, 0.92f, 0.80f, 0.94f, "আসসালামু আলাইকুম, আমি ক্যারন। আমি গম্ভীর পুরুষ কণ্ঠে কথা বলছি।")
         )
     }
 
@@ -129,6 +137,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var serverUrl = DEFAULT_SERVER_URL
     private var autoPipEnabled = true
     private var suppressAutoPipOnce = false
+
+    private var pendingCallQuery = ""
+    private var pendingCallLabel = ""
+    private var pendingCallFallbackUrl = ""
 
     private var userUid = "guest"
     private var userEmail = ""
@@ -182,6 +194,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } else {
                 stopVoiceSession("মাইক্রোফোনের অনুমতি না দিলে কথা শোনা যাবে না")
                 Toast.makeText(this, "অনুগ্রহ করে মাইক্রোফোনের অনুমতি দিন।", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    private val callPermissionsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val contactsGranted = results[Manifest.permission.READ_CONTACTS] == true ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            val query = pendingCallQuery
+            val label = pendingCallLabel
+            val fallback = pendingCallFallbackUrl
+            pendingCallQuery = ""
+            pendingCallLabel = ""
+            pendingCallFallbackUrl = ""
+
+            if (contactsGranted && query.isNotEmpty()) {
+                val res = AppLauncherHelper.openAppAutomatically(
+                    context = this,
+                    rawAppKey = "dialer",
+                    displayName = label,
+                    query = query,
+                    fallbackUrl = fallback
+                )
+                tvStatus.text = res.message
+                Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show()
+            } else {
+                tvStatus.text = "নাম ধরে কল করতে Contacts ও Phone অনুমতি দিন।"
             }
         }
 
@@ -458,34 +496,33 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         stopAllAudioPlayback()
         val mySeq = playbackSeq.get()
         val endpoint = "$serverUrl/api/twin/tts"
-        val cacheFile = if (isPreview) {
-            File(cacheDir, "tts_preview_${preset.voiceName}.wav")
-        } else {
-            File(cacheDir, "tts_reply_${mySeq % 4}.wav")
-        }
+        val previewMp3 = File(cacheDir, "tts_v2_preview_${preset.voiceName}.mp3")
+        val previewWav = File(cacheDir, "tts_v2_preview_${preset.voiceName}.wav")
 
         if (isPreview) {
             tvStatus.text = "ভয়েস লোড হচ্ছে: ${preset.label}..."
         } else {
-            scheduleReplyWatchdog(50000L)
+            scheduleReplyWatchdog(45000L)
         }
 
         ttsExecutor.execute {
-            val readyFile = if (isPreview && cacheFile.exists() && cacheFile.length() > 1000L) {
-                cacheFile
+            val fetched = if (isPreview && previewWav.exists() && previewWav.length() > 1000L) {
+                FetchTtsResult(previewWav, "gemini")
+            } else if (isPreview && previewMp3.exists() && previewMp3.length() > 500L) {
+                FetchTtsResult(previewMp3, if (preset.id <= 2) "fallback-bn-female" else "fallback-bn-male")
             } else {
-                fetchServerTtsWav(endpoint, text, preset.voiceName, cacheFile)
+                fetchServerTtsAudio(endpoint, text, preset.voiceName, mySeq, isPreview)
             }
 
             runOnUiThread {
                 if (mySeq != playbackSeq.get() || isFinishing || isDestroyed) {
                     return@runOnUiThread
                 }
-                if (readyFile != null && readyFile.exists() && readyFile.length() > 100L) {
+                if (fetched != null && fetched.file.exists() && fetched.file.length() > 100L) {
                     if (isPreview) {
                         tvStatus.text = "ভয়েস চালু: ${preset.label}"
                     }
-                    playWavFile(readyFile, mySeq, preset, text, isPreview)
+                    playAudioFile(fetched.file, fetched.source, mySeq, preset, text, isPreview)
                 } else {
                     if (isPreview) {
                         tvStatus.text = "সার্ভার ভয়েস পাওয়া যায়নি—লোকাল ভয়েস চলছে"
@@ -496,12 +533,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun fetchServerTtsWav(
+    private fun fetchServerTtsAudio(
         endpoint: String,
         text: String,
         voiceName: String,
-        targetFile: File
-    ): File? {
+        mySeq: Int,
+        isPreview: Boolean
+    ): FetchTtsResult? {
         var conn: HttpURLConnection? = null
         return try {
             val payload = JSONObject().apply {
@@ -522,12 +560,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (code !in 200..299) {
                 null
             } else {
+                val contentType = conn.getHeaderField("Content-Type").orEmpty().lowercase()
+                val source = conn.getHeaderField("X-TTS-Source").orEmpty().lowercase()
+                val ext = if (contentType.contains("mpeg") || contentType.contains("mp3")) "mp3" else "wav"
+                val targetFile = if (isPreview) {
+                    File(cacheDir, "tts_v2_preview_${voiceName}.$ext")
+                } else {
+                    File(cacheDir, "tts_v2_reply_${mySeq % 4}.$ext")
+                }
                 val bytes = conn.inputStream.use { it.readBytes() }
                 if (bytes.size < 100) {
                     null
                 } else {
                     FileOutputStream(targetFile).use { it.write(bytes) }
-                    targetFile
+                    FetchTtsResult(targetFile, source)
                 }
             }
         } catch (_: Exception) {
@@ -539,8 +585,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun playWavFile(
+    private fun playAudioFile(
         file: File,
+        source: String,
         mySeq: Int,
         preset: VoicePreset,
         originalText: String,
@@ -579,6 +626,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     true
                 }
                 prepare()
+                // Fallback Google Bengali MP3-এ ৩টি আলাদা নারী ও ২টি পুরুষ কণ্ঠ বানাতে পিচ ও স্পিড সেট করা হচ্ছে
+                if (source != "gemini") {
+                    try {
+                        playbackParams = PlaybackParams()
+                            .setPitch(preset.mp3Pitch)
+                            .setSpeed(preset.mp3Speed)
+                    } catch (_: Exception) {}
+                }
                 if (!isPreview) {
                     val safeWait = duration.toLong().coerceAtLeast(4000L) + 4000L
                     scheduleReplyWatchdog(safeWait)
@@ -1169,46 +1224,83 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
 
                     if (hasLaunchAction) {
-                        val shouldEnterPip = isVoiceSessionActive &&
-                            autoPipEnabled &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            !inPipNow
-
-                        if (shouldEnterPip) {
-                            suppressAutoPipOnce = false
-                            updatePipParams()
-                            enterMiniWindow()
-                        } else if (!isVoiceSessionActive) {
-                            suppressAutoPipOnce = true
-                            updatePipParams()
-                        }
-
-                        val delayMs = if (shouldEnterPip) 250L else 0L
-                        mainHandler.postDelayed({
-                            if (isFinishing || isDestroyed) return@postDelayed
-                            var launchedAnyApp = false
-                            if (actions != null) {
-                                for (i in 0 until actions.length()) {
-                                    val act = actions.optJSONObject(i) ?: continue
-                                    if (act.optString("type") == "app_launch") {
-                                        val data = act.optJSONObject("data") ?: continue
-                                        val result = AppLauncherHelper.openAppAutomatically(
-                                            context = this@MainActivity,
-                                            rawAppKey = data.optString("appKey"),
-                                            displayName = data.optString("displayName"),
-                                            query = data.optString("query"),
-                                            fallbackUrl = data.optString("url")
+                        var isDialerNameNeedingPerm = false
+                        if (actions != null) {
+                            for (i in 0 until actions.length()) {
+                                val act = actions.optJSONObject(i) ?: continue
+                                if (act.optString("type") == "app_launch") {
+                                    val data = act.optJSONObject("data") ?: continue
+                                    val key = data.optString("appKey").lowercase()
+                                    val q = data.optString("query").trim()
+                                    val hasDigits = q.replace(Regex("[^\\d+]"), "").length >= 3
+                                    val hasContacts = ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.READ_CONTACTS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if ((key == "dialer" || key == "phone") && q.isNotEmpty() && !hasDigits && !hasContacts) {
+                                        isDialerNameNeedingPerm = true
+                                        pendingCallQuery = q
+                                        pendingCallLabel = data.optString("displayName")
+                                        pendingCallFallbackUrl = data.optString("url")
+                                        suppressAutoPipOnce = true
+                                        updatePipParams()
+                                        callPermissionsLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.READ_CONTACTS,
+                                                Manifest.permission.CALL_PHONE
+                                            )
                                         )
-                                        launchedAnyApp = launchedAnyApp || result.opened
-                                        tvStatus.text = result.message
+                                        break
                                     }
                                 }
                             }
-                            if (launchedAnyApp) {
-                                Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
+                        }
+
+                        if (!isDialerNameNeedingPerm) {
+                            val shouldEnterPip = isVoiceSessionActive &&
+                                autoPipEnabled &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !inPipNow
+
+                            if (shouldEnterPip) {
+                                suppressAutoPipOnce = false
+                                updatePipParams()
+                                enterMiniWindow()
+                            } else if (!isVoiceSessionActive) {
+                                suppressAutoPipOnce = true
+                                updatePipParams()
                             }
+
+                            val delayMs = if (shouldEnterPip) 250L else 0L
+                            mainHandler.postDelayed({
+                                if (isFinishing || isDestroyed) return@postDelayed
+                                var launchedAnyApp = false
+                                if (actions != null) {
+                                    for (i in 0 until actions.length()) {
+                                        val act = actions.optJSONObject(i) ?: continue
+                                        if (act.optString("type") == "app_launch") {
+                                            val data = act.optJSONObject("data") ?: continue
+                                            val result = AppLauncherHelper.openAppAutomatically(
+                                                context = this@MainActivity,
+                                                rawAppKey = data.optString("appKey"),
+                                                displayName = data.optString("displayName"),
+                                                query = data.optString("query"),
+                                                fallbackUrl = data.optString("url")
+                                            )
+                                            launchedAnyApp = launchedAnyApp || result.opened
+                                            tvStatus.text = result.message
+                                        }
+                                    }
+                                }
+                                if (launchedAnyApp) {
+                                    Toast.makeText(this@MainActivity, "কাজটি চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
+                                }
+                                speakReply(reply)
+                            }, delayMs)
+                        } else {
+                            tvStatus.text = "নাম ধরে কল করতে অনুমতি দিন..."
                             speakReply(reply)
-                        }, delayMs)
+                        }
                     } else {
                         tvStatus.text = if (isVoiceSessionActive) {
                             "টুইন বলছে... শেষ হলেই আবার শুনবে"
