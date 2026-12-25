@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var btnSend: Button
     private lateinit var btnSpeak: Button
     private lateinit var btnEnterPip: Button
+    private lateinit var btnAccessibilitySettings: Button
     private lateinit var settingsPanel: ScrollView
     private lateinit var etServerUrl: EditText
     private lateinit var cbAutoListen: CheckBox
@@ -222,6 +223,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnSend = findViewById(R.id.btnSend)
         btnSpeak = findViewById(R.id.btnSpeak)
         btnEnterPip = findViewById(R.id.btnEnterPip)
+        btnAccessibilitySettings = findViewById(R.id.btnAccessibilitySettings)
         settingsPanel = findViewById(R.id.settingsPanel)
         etServerUrl = findViewById(R.id.etServerUrl)
         cbAutoListen = findViewById(R.id.cbAutoListen)
@@ -272,16 +274,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         cbAutoListen.isChecked = true
         cbAutoPip.isChecked = autoPipEnabled
         highlightVoiceButtons(selectedVoicePresetId)
+        updateAccessibilityButtonLabel()
 
         loadUserHistory()
 
         btnToggleSettings.setOnClickListener {
+            updateAccessibilityButtonLabel()
             settingsPanel.visibility =
                 if (settingsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
         btnEnterPip.setOnClickListener {
             enterMiniWindow()
+        }
+
+        btnAccessibilitySettings.setOnClickListener {
+            suppressAutoPipOnce = true
+            updatePipParams()
+            TwinAccessibilityService.openAccessibilitySettings(this)
+            Toast.makeText(
+                this,
+                "Downloaded Apps / Installed Services → 'আমার টুইন' চালু করুন।",
+                Toast.LENGTH_LONG
+            ).show()
         }
 
         btnSaveServer.setOnClickListener {
@@ -380,6 +395,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         initSpeechRecognizer()
         updatePipParams()
+    }
+
+    private fun updateAccessibilityButtonLabel() {
+        val enabled = TwinAccessibilityService.isServiceConnected()
+        btnAccessibilitySettings.text = if (enabled) {
+            "Accessibility চালু আছে (অ্যাপ বন্ধ সক্রিয়)"
+        } else {
+            "Accessibility চালু করুন (অ্যাপ বন্ধ করার অনুমতি)"
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -486,8 +510,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 45000
-                readTimeout = 45000
+                connectTimeout = 15000
+                readTimeout = 15000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
@@ -1033,7 +1057,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnSend.isEnabled = false
 
         val endpoint = "$serverUrl/api/twin/chat"
-        val snapshotHistory = history.takeLast(8).toList()
+        val snapshotHistory = history.takeLast(4).toList()
 
         if (!isGuest && FirebaseApp.getApps(this).isNotEmpty()) {
             val currentUser = FirebaseAuth.getInstance().currentUser
@@ -1120,23 +1144,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     btnSend.isEnabled = true
                     appendMessage("টুইন", reply)
 
+                    val inPipNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+
                     var hasLaunchAction = false
                     if (actions != null) {
                         for (i in 0 until actions.length()) {
                             val act = actions.optJSONObject(i) ?: continue
-                            if (act.optString("type") == "app_launch" && act.optJSONObject("data") != null) {
+                            val type = act.optString("type")
+                            val data = act.optJSONObject("data") ?: continue
+                            if (type == "app_launch") {
                                 hasLaunchAction = true
-                                break
+                            } else if (type == "app_control") {
+                                val controlAction = data.optString("controlAction")
+                                val displayName = data.optString("displayName")
+                                val (_, msg) = TwinAccessibilityService.performControl(
+                                    context = this@MainActivity,
+                                    rawAction = controlAction,
+                                    displayName = displayName,
+                                    isInPip = inPipNow
+                                )
+                                tvStatus.text = msg
                             }
                         }
                     }
 
                     if (hasLaunchAction) {
-                        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
                         val shouldEnterPip = isVoiceSessionActive &&
                             autoPipEnabled &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            !inPip
+                            !inPipNow
 
                         if (shouldEnterPip) {
                             suppressAutoPipOnce = false
@@ -1171,7 +1207,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             if (launchedAnyApp) {
                                 Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
                             }
-                            // ভয়েস আলাপ বন্ধ হবে না—উত্তর বলেই ছোট পর্দায় আবার শুনতে শুরু করবে!
                             speakReply(reply)
                         }, delayMs)
                     } else {
@@ -1199,6 +1234,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onResume()
         suppressAutoPipOnce = false
         updatePipParams()
+        updateAccessibilityButtonLabel()
         if (isVoiceSessionActive) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             updateVoiceButtonLabel()
@@ -1220,8 +1256,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onStop()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip && isVoiceSessionActive) {
-            // ভয়েস সেশন বন্ধ করা হবে না—শুধু ব্যাকগ্রাউন্ডে মাইক সাময়িক বিরতি নেবে,
-            // ফিরে এলেই (onResume) নিজেই আবার শুনতে শুরু করবে।
             mainHandler.removeCallbacks(restartListenRunnable)
             cancelReplyWatchdog()
             try {
