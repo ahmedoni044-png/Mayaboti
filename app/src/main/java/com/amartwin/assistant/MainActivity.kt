@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val PERSONA_NICKNAME = ""
         private const val PERSONA_TONE = "আন্তরিক ও ঘরোয়া"
         private const val PERSONA_STYLE = "স্বাভাবিক চলিত বাংলা"
-        private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে ভাই, একটু পরে দেখছি"
+        private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে, একটু পরে দেখছি"
 
         private val VOICE_PRESETS = listOf(
             VoicePreset(0, "Kore", "কোরে (নারী)", 0.96f, 1.05f, 1.02f, 1.04f, "আসসালামু আলাইকুম, আমি মায়াবতী। আমি স্পষ্ট ও স্মার্ট তরুণী কণ্ঠে কথা বলবো।"),
@@ -243,12 +243,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 view.setPadding(p, p, p, p)
             } else {
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+                val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+                val bottomInset = maxOf(bars.bottom, ime.bottom)
                 view.setPadding(
                     initialLeft + bars.left,
                     initialTop + bars.top,
                     initialRight + bars.right,
-                    initialBottom + bars.bottom
+                    initialBottom + bottomInset
                 )
+                if (::btnSpeak.isInitialized) {
+                    btnSpeak.visibility = if (imeVisible) View.GONE else View.VISIBLE
+                }
+                if (imeVisible && ::scrollChat.isInitialized) {
+                    scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }
+                }
             }
             insets
         }
@@ -728,6 +737,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             headerBar.visibility = View.GONE
             settingsPanel.visibility = View.GONE
             inputRow.visibility = View.GONE
+            btnSpeak.visibility = View.VISIBLE
             tvStatus.textSize = 10f
             tvConversation.textSize = 11f
             scrollChat.setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -736,6 +746,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } else {
             headerBar.visibility = View.VISIBLE
             inputRow.visibility = View.VISIBLE
+            btnSpeak.visibility = View.VISIBLE
             tvStatus.textSize = 12f
             tvConversation.textSize = 15f
             scrollChat.setPadding(dp(16), dp(16), dp(16), dp(16))
