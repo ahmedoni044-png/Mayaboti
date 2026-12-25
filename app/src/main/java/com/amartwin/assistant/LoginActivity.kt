@@ -79,34 +79,48 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val savedUid = prefs.getString(KEY_USER_UID, null)
-        if (!savedUid.isNullOrEmpty()) {
-            goToMain()
-            return
-        }
-
-        if (isFirebaseConfigured()) {
-            val currentUser = FirebaseAuth.getInstance().currentUser
-            if (currentUser != null && currentUser.isEmailVerified) {
-                saveSession(
-                    uid = currentUser.uid,
-                    email = currentUser.email.orEmpty(),
-                    name = currentUser.displayName.orEmpty(),
-                    phone = "",
-                    district = "",
-                    isGuest = false
-                )
+        try {
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            val savedUid = prefs.getString(KEY_USER_UID, null)
+            if (!savedUid.isNullOrEmpty()) {
                 goToMain()
                 return
             }
-        }
 
-        setContentView(R.layout.activity_login)
-        bindViews()
-        setupListeners()
-        showMode(isRegister = true)
+            if (isFirebaseConfigured()) {
+                val currentUser = FirebaseAuth.getInstance().currentUser
+                if (currentUser != null && currentUser.isEmailVerified) {
+                    saveSession(
+                        uid = currentUser.uid,
+                        email = currentUser.email.orEmpty(),
+                        name = currentUser.displayName.orEmpty(),
+                        phone = "",
+                        district = "",
+                        isGuest = false
+                    )
+                    goToMain()
+                    return
+                }
+            }
+
+            setContentView(R.layout.activity_login)
+            bindViews()
+            setupListeners()
+            showMode(isRegister = true)
+        } catch (e: Throwable) {
+            val tv = TextView(this).apply {
+                text = "CRASH ERROR:\n\n" + android.util.Log.getStackTraceString(e)
+                setTextColor(Color.RED)
+                setBackgroundColor(Color.WHITE)
+                setPadding(40, 80, 40, 80)
+                textSize = 12f
+                setTextIsSelectable(true)
+            }
+            val sv = android.widget.ScrollView(this).apply {
+                addView(tv)
+            }
+            setContentView(sv)
+        }
     }
 
     private fun bindViews() {
