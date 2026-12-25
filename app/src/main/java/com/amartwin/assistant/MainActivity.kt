@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -64,26 +66,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var cbAutoListen: CheckBox
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val history = mutableListOf<Pair<String, String>>()
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var isListening = false
+    private var isVoiceSessionActive = false
+    private var isWaitingForReply = false
     private var serverUrl = DEFAULT_SERVER_URL
-    private var autoListenAfterReply = false
+    private var autoListenAfterReply = true
 
     private var userUid = "guest"
     private var userEmail = ""
     private var userName = DEFAULT_PERSONA_NAME
     private var isGuest = true
 
+    private val restartListenRunnable = Runnable {
+        if (isVoiceSessionActive && !isWaitingForReply && !isListening) {
+            startListeningInternal()
+        }
+    }
+
     private val micPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
-                startListening()
+                startVoiceSession()
             } else {
-                tvStatus.text = "মাইক্রোফোনের অনুমতি না দিলে কথা শোনা যাবে না"
+                stopVoiceSession("মাইক্রোফোনের অনুমতি না দিলে কথা শোনা যাবে না")
                 Toast.makeText(this, "অনুগ্রহ করে মাইক্রোফোনের অনুমতি দিন।", Toast.LENGTH_SHORT).show()
             }
         }
@@ -148,7 +159,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val savedUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
         serverUrl = if (savedUrl.contains("ais-dev-")) DEFAULT_SERVER_URL else savedUrl
-        autoListenAfterReply = prefs.getBoolean(KEY_AUTO_LISTEN, false)
+        autoListenAfterReply = prefs.getBoolean(KEY_AUTO_LISTEN, true)
         etServerUrl.setText(serverUrl)
         cbAutoListen.isChecked = autoListenAfterReply
 
@@ -176,6 +187,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         btnSignOut.setOnClickListener {
+            stopVoiceSession("সাইন আউট করা হয়েছে")
             performSignOut()
         }
 
@@ -193,10 +205,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         btnSpeak.setOnClickListener {
-            if (isListening) {
-                stopListening()
+            if (isVoiceSessionActive) {
+                stopVoiceSession("ভয়েস আলাপ বন্ধ করা হয়েছে")
             } else {
-                requestMicAndListen()
+                requestMicAndStartVoiceSession()
             }
         }
 
@@ -354,12 +366,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (autoListenAfterReply && utteranceId == "reply") {
-                        runOnUiThread { requestMicAndListen() }
+                    if (utteranceId == "reply") {
+                        runOnUiThread {
+                            isWaitingForReply = false
+                            if (isVoiceSessionActive) {
+                                scheduleRestartListening(400)
+                            }
+                        }
                     }
                 }
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {}
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == "reply") {
+                        runOnUiThread {
+                            isWaitingForReply = false
+                            if (isVoiceSessionActive) {
+                                scheduleRestartListening(500)
+                            }
+                        }
+                    }
+                }
             })
         } else {
             ttsReady = false
@@ -381,8 +407,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
-                    btnSpeak.text = "শুনছি... থামাতে চাপুন"
-                    tvStatus.text = "স্বাভাবিকভাবে বাংলায় বলুন..."
+                    btnSpeak.text = "ভয়েস আলাপ বন্ধ করুন"
+                    tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
@@ -392,17 +418,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
                 override fun onError(error: Int) {
                     isListening = false
-                    btnSpeak.text = "মাইকে কথা বলুন"
-                    tvStatus.text = "আবার চেষ্টা করুন"
+                    if (!isVoiceSessionActive) {
+                        btnSpeak.text = "মাইকে কথা বলুন"
+                        return
+                    }
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        stopVoiceSession("মাইক্রোফোনের অনুমতি দিন")
+                        return
+                    }
+                    if (isWaitingForReply) return
+
+                    val delay = when (error) {
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 900L
+                        SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_SERVER -> 1000L
+                        else -> 450L
+                    }
+                    tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — শুনছি..."
+                    scheduleRestartListening(delay)
                 }
                 override fun onResults(results: Bundle?) {
                     isListening = false
-                    btnSpeak.text = "মাইকে কথা বলুন"
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spoken = list?.firstOrNull()?.trim().orEmpty()
                     if (spoken.isNotEmpty()) {
                         sendToAssistant(spoken)
+                    } else if (isVoiceSessionActive) {
+                        tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — আবার বলুন..."
+                        scheduleRestartListening(450)
                     } else {
+                        btnSpeak.text = "মাইকে কথা বলুন"
                         tvStatus.text = "কথা স্পষ্ট শোনা যায়নি, আবার বলুন"
                     }
                 }
@@ -412,20 +456,52 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun requestMicAndListen() {
-        tts?.stop()
+    private fun requestMicAndStartVoiceSession() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            startListening()
+            startVoiceSession()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    private fun startListening() {
+    private fun startVoiceSession() {
+        isVoiceSessionActive = true
+        isWaitingForReply = false
+        mainHandler.removeCallbacks(restartListenRunnable)
+        tts?.stop()
+        btnSpeak.text = "ভয়েস আলাপ বন্ধ করুন"
+        tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
+        startListeningInternal()
+    }
+
+    private fun stopVoiceSession(statusText: String) {
+        isVoiceSessionActive = false
+        isListening = false
+        isWaitingForReply = false
+        mainHandler.removeCallbacks(restartListenRunnable)
+        try {
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {}
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
+        btnSpeak.text = "মাইকে কথা বলুন"
+        tvStatus.text = statusText
+    }
+
+    private fun scheduleRestartListening(delayMs: Long) {
+        mainHandler.removeCallbacks(restartListenRunnable)
+        if (isVoiceSessionActive && !isWaitingForReply) {
+            mainHandler.postDelayed(restartListenRunnable, delayMs)
+        }
+    }
+
+    private fun startListeningInternal() {
+        if (!isVoiceSessionActive || isWaitingForReply) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
@@ -435,14 +511,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try {
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
-            tvStatus.text = "মাইক চালু করা যায়নি"
+            scheduleRestartListening(1000)
         }
-    }
-
-    private fun stopListening() {
-        isListening = false
-        btnSpeak.text = "মাইকে কথা বলুন"
-        speechRecognizer?.stopListening()
     }
 
     private fun appendMessage(sender: String, text: String) {
@@ -452,12 +522,31 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakReply(text: String) {
-        if (!ttsReady) return
+        if (!ttsReady) {
+            isWaitingForReply = false
+            if (isVoiceSessionActive) {
+                scheduleRestartListening(1200)
+            }
+            return
+        }
         val params = Bundle()
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "reply")
+        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "reply")
+        if (result != TextToSpeech.SUCCESS) {
+            isWaitingForReply = false
+            if (isVoiceSessionActive) {
+                scheduleRestartListening(800)
+            }
+        }
     }
 
     private fun sendToAssistant(message: String) {
+        isWaitingForReply = true
+        mainHandler.removeCallbacks(restartListenRunnable)
+        try {
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {}
+        isListening = false
+
         appendMessage("আপনি", message)
         tvStatus.text = "টুইন ভাবছে..."
         btnSend.isEnabled = false
@@ -530,7 +619,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 if (code !in 200..299) {
                     runOnUiThread {
                         btnSend.isEnabled = true
+                        isWaitingForReply = false
                         tvStatus.text = "সার্ভার থেকে উত্তর পাওয়া যায়নি ($code)"
+                        if (isVoiceSessionActive) {
+                            scheduleRestartListening(1500)
+                        }
                     }
                     return@execute
                 }
@@ -545,7 +638,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     saveUserHistory()
 
                     btnSend.isEnabled = true
-                    tvStatus.text = "প্রস্তুত — মাইকে চাপ দিয়ে বাংলায় বলুন"
                     appendMessage("টুইন", reply)
 
                     var launchedAnyApp = false
@@ -567,22 +659,42 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                     }
 
-                    speakReply(reply)
                     if (launchedAnyApp) {
+                        stopVoiceSession("অ্যাপ চালু করা হচ্ছে...")
+                        speakReply(reply)
                         Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
+                    } else {
+                        tvStatus.text = if (isVoiceSessionActive) {
+                            "টুইন বলছে... শেষ হলেই আবার শুনবে"
+                        } else {
+                            "প্রস্তুত — মাইকে চাপ দিয়ে বাংলায় বলুন"
+                        }
+                        speakReply(reply)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     btnSend.isEnabled = true
+                    isWaitingForReply = false
                     tvStatus.text = "ইন্টারনেট বা সার্ভার সংযোগ পরীক্ষা করুন"
                     appendMessage("সতর্কতা", "সার্ভারে যুক্ত হওয়া যায়নি (${e.javaClass.simpleName})। একটু পর আবার চেষ্টা করুন।")
+                    if (isVoiceSessionActive) {
+                        scheduleRestartListening(2000)
+                    }
                 }
             }
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (isVoiceSessionActive) {
+            stopVoiceSession("অ্যাপ ব্যাকগ্রাউন্ডে যাওয়ায় ভয়েস আলাপ থামানো হয়েছে")
+        }
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacks(restartListenRunnable)
         speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
