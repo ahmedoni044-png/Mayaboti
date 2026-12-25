@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -21,7 +23,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.util.Rational
 import android.view.View
 import android.widget.Button
@@ -43,20 +44,24 @@ import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private data class VoicePreset(
         val id: Int,
+        val voiceName: String,
         val label: String,
-        val pitch: Float,
-        val rate: Float,
+        val fallbackPitch: Float,
+        val fallbackRate: Float,
         val previewText: String
     )
 
@@ -75,11 +80,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে ভাই, একটু পরে দেখছি"
 
         private val VOICE_PRESETS = listOf(
-            VoicePreset(0, "স্বাভাবিক", 1.00f, 1.00f, "হ্যালো, আমি স্বাভাবিক কণ্ঠে কথা বলছি।"),
-            VoicePreset(1, "নরম", 1.24f, 0.96f, "হ্যালো, আমি নরম ও মিষ্টি কণ্ঠে কথা বলছি।"),
-            VoicePreset(2, "গম্ভীর", 0.78f, 0.94f, "হ্যালো, আমি গম্ভীর কণ্ঠে কথা বলছি।"),
-            VoicePreset(3, "ধীর ও স্পষ্ট", 0.96f, 0.80f, "হ্যালো, আমি ধীর ও স্পষ্ট কণ্ঠে কথা বলছি।"),
-            VoicePreset(4, "প্রাণবন্ত", 1.12f, 1.16f, "হ্যালো, আমি দ্রুত ও প্রাণবন্ত কণ্ঠে কথা বলছি!")
+            VoicePreset(0, "Kore", "কোরে (নারী)", 1.25f, 1.00f, "আসসালামু আলাইকুম, আমি কোরে। আমি আপনার সাথে স্পষ্ট নারী কণ্ঠে কথা বলবো।"),
+            VoicePreset(1, "Aoede", "আয়োড (নারী)", 1.32f, 0.96f, "হ্যালো, আমি আয়োড। আমি কোমল ও মিষ্টি নারী কণ্ঠে কথা বলছি।"),
+            VoicePreset(2, "Zephyr", "জেফির (নারী)", 1.38f, 1.05f, "হ্যালো! আমি জেফির, উজ্জ্বল ও প্রাণবন্ত নারী কণ্ঠে বলছি।"),
+            VoicePreset(3, "Puck", "পাক (পুরুষ)", 0.98f, 1.04f, "আসসালামু আলাইকুম, আমি পাক। আমি চটপটে পুরুষ কণ্ঠে কথা বলবো।"),
+            VoicePreset(4, "Charon", "ক্যারন (পুরুষ)", 0.80f, 0.94f, "আসসালামু আলাইকুম, আমি ক্যারন। আমি গম্ভীর পুরুষ কণ্ঠে কথা বলছি।")
         )
     }
 
@@ -102,13 +107,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var voiceButtons: List<Button>
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val ttsExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val history = mutableListOf<Pair<String, String>>()
+    private val playbackSeq = AtomicInteger(0)
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var bengaliVoices: List<Voice> = emptyList()
+    private var mediaPlayer: MediaPlayer? = null
     private var selectedVoicePresetId = 0
 
     private var isListening = false
@@ -301,7 +308,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 selectedVoicePresetId = index
                 prefs.edit().putInt(KEY_VOICE_PRESET_ID, index).apply()
                 highlightVoiceButtons(index)
-                applyVoicePreset(index, speakPreview = true)
+                val preset = VOICE_PRESETS[index]
+                tvStatus.text = "ভয়েস সেট হয়েছে: ${preset.label}"
+                speakWithServerVoice(preset.previewText, preset, isPreview = true)
             }
         }
 
@@ -364,55 +373,181 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun refreshBengaliVoices() {
+    private fun stopAllAudioPlayback() {
+        playbackSeq.incrementAndGet()
         try {
-            val allVoices = tts?.voices ?: return
-            bengaliVoices = allVoices
-                .filter { v ->
-                    val lang = v.locale?.language?.lowercase(Locale.ROOT).orEmpty()
-                    val notInstalled = v.features?.contains("notInstalled") == true
-                    lang == "bn" && !notInstalled
+            mediaPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {}
+        mediaPlayer = null
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
+    }
+
+    private fun speakWithServerVoice(text: String, preset: VoicePreset, isPreview: Boolean) {
+        stopAllAudioPlayback()
+        val mySeq = playbackSeq.get()
+        val endpoint = "$serverUrl/api/twin/tts"
+        val cacheFile = if (isPreview) {
+            File(cacheDir, "tts_preview_${preset.voiceName}.wav")
+        } else {
+            File(cacheDir, "tts_reply_${mySeq % 4}.wav")
+        }
+
+        if (isPreview) {
+            tvStatus.text = "ভয়েস লোড হচ্ছে: ${preset.label}..."
+        }
+
+        ttsExecutor.execute {
+            val readyFile = if (isPreview && cacheFile.exists() && cacheFile.length() > 1000L) {
+                cacheFile
+            } else {
+                fetchServerTtsWav(endpoint, text, preset.voiceName, cacheFile)
+            }
+
+            runOnUiThread {
+                if (mySeq != playbackSeq.get() || isFinishing || isDestroyed) {
+                    return@runOnUiThread
                 }
-                .sortedWith(
-                    compareBy<Voice>(
-                        { if (it.locale?.country?.equals("BD", ignoreCase = true) == true) 0 else 1 },
-                        { if (it.isNetworkConnectionRequired) 1 else 0 },
-                        { it.name }
-                    )
-                )
-        } catch (_: Exception) {
-            bengaliVoices = emptyList()
+                if (readyFile != null && readyFile.exists() && readyFile.length() > 100L) {
+                    if (isPreview) {
+                        tvStatus.text = "ভয়েস চালু: ${preset.label}"
+                    }
+                    playWavFile(readyFile, mySeq, preset, text, isPreview)
+                } else {
+                    if (isPreview) {
+                        tvStatus.text = "সার্ভার ভয়েস পাওয়া যায়নি (Render আপডেট দিন)"
+                    }
+                    fallbackLocalTts(text, preset, isPreview)
+                }
+            }
         }
     }
 
-    private fun applyVoicePreset(presetId: Int, speakPreview: Boolean) {
-        val preset = VOICE_PRESETS.getOrElse(presetId) { VOICE_PRESETS[0] }
+    private fun fetchServerTtsWav(
+        endpoint: String,
+        text: String,
+        voiceName: String,
+        targetFile: File
+    ): File? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val payload = JSONObject().apply {
+                put("text", text)
+                put("voice", voiceName)
+            }
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 45000
+                readTimeout = 45000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                null
+            } else {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.size < 100) {
+                    null
+                } else {
+                    FileOutputStream(targetFile).use { it.write(bytes) }
+                    targetFile
+                }
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun playWavFile(
+        file: File,
+        mySeq: Int,
+        preset: VoicePreset,
+        originalText: String,
+        isPreview: Boolean
+    ) {
+        try {
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                setOnCompletionListener { mp ->
+                    try {
+                        mp.release()
+                    } catch (_: Exception) {}
+                    if (mediaPlayer === mp) {
+                        mediaPlayer = null
+                    }
+                    if (!isPreview && mySeq == playbackSeq.get()) {
+                        isWaitingForReply = false
+                        if (isVoiceSessionActive && autoListenAfterReply) {
+                            scheduleRestartListening(350)
+                        }
+                    }
+                }
+                setOnErrorListener { mp, _, _ ->
+                    try {
+                        mp.release()
+                    } catch (_: Exception) {}
+                    if (mediaPlayer === mp) {
+                        mediaPlayer = null
+                    }
+                    if (mySeq == playbackSeq.get()) {
+                        fallbackLocalTts(originalText, preset, isPreview)
+                    }
+                    true
+                }
+                prepare()
+                start()
+            }
+            mediaPlayer = player
+        } catch (_: Exception) {
+            fallbackLocalTts(originalText, preset, isPreview)
+        }
+    }
+
+    private fun fallbackLocalTts(text: String, preset: VoicePreset, isPreview: Boolean) {
         if (!ttsReady) {
-            if (speakPreview) {
-                Toast.makeText(this, "ভয়েস ইঞ্জিন প্রস্তুত হচ্ছে—একটু পর আবার চাপুন।", Toast.LENGTH_SHORT).show()
+            if (!isPreview) {
+                isWaitingForReply = false
+                if (isVoiceSessionActive && autoListenAfterReply) {
+                    scheduleRestartListening(900)
+                }
             }
             return
         }
         try {
-            if (bengaliVoices.isNotEmpty()) {
-                val chosenVoice = bengaliVoices[presetId % bengaliVoices.size]
-                tts?.setVoice(chosenVoice)
-            } else {
-                val bd = tts?.setLanguage(Locale("bn", "BD"))
-                if (bd == TextToSpeech.LANG_MISSING_DATA || bd == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.setLanguage(Locale("bn", "IN"))
+            tts?.setPitch(preset.fallbackPitch)
+            tts?.setSpeechRate(preset.fallbackRate)
+            val utteranceId = if (isPreview) "voice_preview" else "reply"
+            val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
+            if (!isPreview && result != TextToSpeech.SUCCESS) {
+                isWaitingForReply = false
+                if (isVoiceSessionActive && autoListenAfterReply) {
+                    scheduleRestartListening(800)
                 }
             }
-            tts?.setPitch(preset.pitch)
-            tts?.setSpeechRate(preset.rate)
-            if (speakPreview) {
-                tvStatus.text = "ভয়েস সেট হয়েছে: ${preset.label}"
-                val params = Bundle()
-                tts?.speak(preset.previewText, TextToSpeech.QUEUE_FLUSH, params, "voice_preview")
-            }
         } catch (_: Exception) {
-            if (speakPreview) {
-                tvStatus.text = "ভয়েস পরিবর্তন করা যায়নি"
+            if (!isPreview) {
+                isWaitingForReply = false
+                if (isVoiceSessionActive && autoListenAfterReply) {
+                    scheduleRestartListening(800)
+                }
             }
         }
     }
@@ -454,9 +589,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 buildPipParams()?.let { setPictureInPictureParams(it) }
-            } catch (_: Exception) {
-                // ignore PiP param edge cases on unsupported ROMs
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -579,9 +712,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     GoogleSignIn.getClient(this, gso).signOut()
                 }
             }
-        } catch (_: Exception) {
-            // ignore sign-out edge cases
-        }
+        } catch (_: Exception) {}
 
         getSharedPreferences(LoginActivity.PREFS_NAME, MODE_PRIVATE)
             .edit()
@@ -621,9 +752,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 tvConversation.text = sb.toString()
                 scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }
             }
-        } catch (_: Exception) {
-            // ignore corrupt local history
-        }
+        } catch (_: Exception) {}
     }
 
     private fun saveUserHistory() {
@@ -651,15 +780,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     bnInResult != TextToSpeech.LANG_NOT_SUPPORTED
             }
             ttsReady = ready
-            if (ttsReady) {
-                refreshBengaliVoices()
-                applyVoicePreset(selectedVoicePresetId, speakPreview = false)
-            } else {
-                runOnUiThread {
-                    tvStatus.text = "ফোনের TTS সেটিংস থেকে বাংলা ভয়েস ডাউনলোড করুন"
-                }
-            }
-
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
@@ -769,7 +889,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         isVoiceSessionActive = true
         isWaitingForReply = false
         mainHandler.removeCallbacks(restartListenRunnable)
-        tts?.stop()
+        stopAllAudioPlayback()
         updateVoiceButtonLabel()
         updatePipParams()
         tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
@@ -784,9 +904,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try {
             speechRecognizer?.cancel()
         } catch (_: Exception) {}
-        try {
-            tts?.stop()
-        } catch (_: Exception) {}
+        stopAllAudioPlayback()
         updateVoiceButtonLabel()
         updatePipParams()
         tvStatus.text = statusText
@@ -821,27 +939,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakReply(text: String) {
-        if (!ttsReady) {
-            isWaitingForReply = false
-            if (isVoiceSessionActive && autoListenAfterReply) {
-                scheduleRestartListening(1200)
-            }
-            return
-        }
-        applyVoicePreset(selectedVoicePresetId, speakPreview = false)
-        val params = Bundle()
-        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "reply")
-        if (result != TextToSpeech.SUCCESS) {
-            isWaitingForReply = false
-            if (isVoiceSessionActive && autoListenAfterReply) {
-                scheduleRestartListening(800)
-            }
-        }
+        val preset = VOICE_PRESETS.getOrElse(selectedVoicePresetId) { VOICE_PRESETS[0] }
+        speakWithServerVoice(text, preset, isPreview = false)
     }
 
     private fun sendToAssistant(message: String) {
         isWaitingForReply = true
         mainHandler.removeCallbacks(restartListenRunnable)
+        stopAllAudioPlayback()
         try {
             speechRecognizer?.cancel()
         } catch (_: Exception) {}
@@ -1007,10 +1112,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try {
             unregisterReceiver(pipActionReceiver)
         } catch (_: Exception) {}
+        stopAllAudioPlayback()
         speechRecognizer?.destroy()
-        tts?.stop()
         tts?.shutdown()
         executor.shutdown()
+        ttsExecutor.shutdown()
         super.onDestroy()
     }
 }
