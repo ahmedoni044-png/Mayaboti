@@ -1,16 +1,20 @@
 package com.amartwin.assistant
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 
 data class LaunchResult(
     val opened: Boolean,
-    val message: String
+    val message: String,
+    val needsContactPermission: Boolean = false
 )
 
 object AppLauncherHelper {
@@ -23,11 +27,34 @@ object AppLauncherHelper {
         "instagram" to listOf("com.instagram.android"),
         "telegram" to listOf("org.telegram.messenger"),
         "google_maps" to listOf("com.google.android.apps.maps"),
+        "maps" to listOf("com.google.android.apps.maps"),
         "gmail" to listOf("com.google.android.gm"),
         "spotify" to listOf("com.spotify.music"),
         "chrome" to listOf("com.android.chrome"),
         "play_store" to listOf("com.android.vending"),
+        "playstore" to listOf("com.android.vending"),
         "calendar" to listOf("com.google.android.calendar")
+    )
+
+    private val CONTACT_ALIAS_GROUPS = listOf(
+        listOf("আম্মু", "আম্মা", "মা", "মামনি", "ammu", "amma", "ammi", "mom", "mother", "ma"),
+        listOf("আব্বু", "আব্বা", "বাবা", "abbu", "abba", "abbi", "dad", "father", "baba"),
+        listOf("ভাই", "ভাইয়া", "ভাইয়া", "vai", "bhai", "brother"),
+        listOf("আপু", "আপা", "বোন", "apu", "apa", "sister"),
+        listOf("দাদা", "dada"),
+        listOf("দাদি", "dadi"),
+        listOf("নানা", "nana"),
+        listOf("নানি", "nani"),
+        listOf("মামা", "mama"),
+        listOf("মামি", "mami"),
+        listOf("খালা", "khala"),
+        listOf("খালু", "khalu"),
+        listOf("চাচা", "chacha"),
+        listOf("চাচি", "chachi"),
+        listOf("ফুফা", "fufa"),
+        listOf("ফুফু", "fufu"),
+        listOf("বউ", "স্ত্রী", "গিন্নী", "wife", "bou"),
+        listOf("দোস্ত", "বন্ধু", "dost", "bondhu", "friend")
     )
 
     fun openAppAutomatically(
@@ -41,7 +68,7 @@ object AppLauncherHelper {
         val cleanQuery = query.trim()
         val label = displayName.trim().ifEmpty { key }
 
-        // 1) Native System Apps & Actions (বাটন ছাড়াই সরাসরি ওপেন হবে)
+        // 1) Native System Apps & Actions
         when (key) {
             "camera", "ক্যামেরা" -> {
                 val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
@@ -107,13 +134,7 @@ object AppLauncherHelper {
             }
 
             "phone", "dialer", "ফোন" -> {
-                val digits = cleanQuery.replace(Regex("[^\\d+]"), "")
-                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (tryStart(context, intent)) {
-                    return LaunchResult(true, "ফোন ডায়ালার খুলে দেওয়া হয়েছে।")
-                }
+                return handleDialOrContactCall(context, cleanQuery)
             }
 
             "sms", "message", "মেসেজ" -> {
@@ -135,11 +156,11 @@ object AppLauncherHelper {
         if (cleanQuery.isNotEmpty()) {
             val deepLinkUrl = when (key) {
                 "youtube" -> "https://www.youtube.com/results?search_query=${Uri.encode(cleanQuery)}"
-                "google_maps" -> "https://www.google.com/maps/search/?api=1&query=${Uri.encode(cleanQuery)}"
+                "google_maps", "maps" -> "https://www.google.com/maps/search/?api=1&query=${Uri.encode(cleanQuery)}"
                 "whatsapp" -> "https://wa.me/?text=${Uri.encode(cleanQuery)}"
                 "google_search" -> "https://www.google.com/search?q=${Uri.encode(cleanQuery)}"
                 "spotify" -> "https://open.spotify.com/search/${Uri.encode(cleanQuery)}"
-                "play_store" -> "https://play.google.com/store/search?q=${Uri.encode(cleanQuery)}&c=apps"
+                "play_store", "playstore" -> "https://play.google.com/store/search?q=${Uri.encode(cleanQuery)}&c=apps"
                 "facebook" -> "https://www.facebook.com/search/top?q=${Uri.encode(cleanQuery)}"
                 else -> ""
             }
@@ -172,6 +193,122 @@ object AppLauncherHelper {
         }
 
         return LaunchResult(false, "ফোনে $label অ্যাপটি খুঁজে পাওয়া যায়নি।")
+    }
+
+    private fun handleDialOrContactCall(context: Context, query: String): LaunchResult {
+        val digits = query.replace(Regex("[^\\d+]"), "")
+        if (digits.length >= 3) {
+            return placeCallOrDial(context, digits, digits)
+        }
+
+        if (query.isEmpty()) {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return if (tryStart(context, intent)) {
+                LaunchResult(true, "ফোন ডায়ালার খুলে দেওয়া হয়েছে।")
+            } else {
+                LaunchResult(false, "ফোন ডায়ালার খোলা যায়নি।")
+            }
+        }
+
+        val hasContacts = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasContacts) {
+            return LaunchResult(
+                opened = false,
+                message = "নাম ধরে কল করতে কন্টাক্ট অনুমতি দিন।",
+                needsContactPermission = true
+            )
+        }
+
+        val match = findContactNumberByName(context, query)
+        if (match != null) {
+            return placeCallOrDial(context, match.second, match.first)
+        }
+
+        return LaunchResult(false, "কন্টাক্টে '$query' নামটি খুঁজে পাওয়া যায়নি।")
+    }
+
+    private fun placeCallOrDial(context: Context, number: String, displayName: String): LaunchResult {
+        val cleanNum = number.replace(Regex("[^\\d+]"), "")
+        val hasCallPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasCallPermission) {
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$cleanNum")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStart(context, callIntent)) {
+                return LaunchResult(true, "$displayName-কে কল করা হচ্ছে...")
+            }
+        }
+
+        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanNum")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (tryStart(context, dialIntent)) {
+            LaunchResult(true, "$displayName-এর নম্বর ডায়ালারে বসানো হয়েছে।")
+        } else {
+            LaunchResult(false, "কল করা যায়নি।")
+        }
+    }
+
+    private fun aliasesFor(rawName: String): List<String> {
+        val cleaned = rawName.trim()
+            .replace(Regex("(কে|এর|ভাইকে|আপুর|আপুরকে|ডায়াল|কল|ফোন)"), "")
+            .trim()
+            .ifEmpty { rawName.trim() }
+            .lowercase()
+
+        val result = linkedSetOf(cleaned, rawName.trim().lowercase())
+        for (group in CONTACT_ALIAS_GROUPS) {
+            if (group.any { alias -> cleaned == alias || cleaned.contains(alias) }) {
+                result.addAll(group)
+            }
+        }
+        return result.filter { it.isNotBlank() }
+    }
+
+    private fun findContactNumberByName(context: Context, rawName: String): Pair<String, String>? {
+        val aliases = aliasesFor(rawName)
+        var containsMatch: Pair<String, String>? = null
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        return try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                if (nameIdx == -1 || numIdx == -1) return null
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIdx)?.trim().orEmpty()
+                    val num = cursor.getString(numIdx)?.trim().orEmpty()
+                    if (name.isEmpty() || num.isEmpty()) continue
+                    val lower = name.lowercase()
+                    if (aliases.any { lower == it }) {
+                        return name to num
+                    }
+                    if (containsMatch == null && aliases.any { it.length >= 2 && lower.contains(it) }) {
+                        containsMatch = name to num
+                    }
+                }
+            }
+            containsMatch
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun launchByAppLabel(
