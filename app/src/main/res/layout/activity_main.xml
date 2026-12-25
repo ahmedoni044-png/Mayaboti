@@ -1,162 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/mainRootLayout"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/bg_glass_background"
-    android:padding="16dp">
-
-    <!-- Top Header -->
-    <LinearLayout
-        android:id="@+id/headerBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingBottom="10dp">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingEnd="8dp">
-
-            <TextView
-                android:id="@+id/tvAppTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/app_name"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:textColor="#0F172A" />
-
-            <TextView
-                android:id="@+id/tvAccount"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="গেস্ট মোড"
-                android:textSize="11sp"
-                android:textColor="#64748B" />
-        </LinearLayout>
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnEnterPip"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:paddingHorizontal="10dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_glass_outline"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:text="ছোট পর্দা"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:textColor="#334155" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnToggleSettings"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:paddingHorizontal="12dp"
-            android:background="@drawable/bg_glass_outline"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:text="সেটিংস"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:textColor="#334155" />
-    </LinearLayout>
-
-    <!-- Status Line (also visible inside mini PiP window) -->
-    <TextView
-        android:id="@+id/tvStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingBottom="8dp"
-        android:maxLines="2"
-        android:ellipsize="end"
-        android:text="প্রস্তুত — মাইকে চাপ দিয়ে বাংলায় বলুন"
-        android:textSize="12sp"
-        android:textColor="#0F766E" />
-
-    <!-- Collapsible Settings Panel -->
-    <ScrollView
-        android:id="@+id/settingsPanel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_glass_card"
-            android:elevation="4dp"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="আপনার আমার টুইন সার্ভার লিংক (API Key লাগবে না)"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="#334155"
-                android:paddingBottom="4dp" />
-
-            <EditText
-                android:id="@+id/etServerUrl"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:hint="https://amar-twin-server.onrender.com"
-                android:inputType="textUri"
-                android:textSize="13sp"
-                android:paddingHorizontal="12dp"
-                android:background="@drawable/bg_glass_input"
-                android:textColor="#0F172A" />
-
-            <CheckBox
-                android:id="@+id/cbAutoListen"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="উত্তর শেষে নিজেই আবার শুনবে"
-                android:textSize="12sp"
-                android:textColor="#334155"
-                android:checked="true" />
-
-            <CheckBox
-                android:id="@+id/cbAutoPip"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="হোম বাটনে চাপলে ছোট পর্দা হবে"
-                android:textSize="12sp"
-                android:textColor="#334155"
-                android:checked="true" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="4dp"
-                android:text="ভয়েস বাছাই করুন (৫টি কণ্ঠ)"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="#334155" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <androidx.appcompat.widget.AppCompatButton
+<androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnVoice1"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"
@@ -165,7 +7,7 @@
                         android:background="@drawable/bg_glass_primary"
                         android:stateListAnimator="@null"
                         android:textAllCaps="false"
-                        android:text="১. স্বাভাবিক"
+                        android:text="১. কোরে (নারী)"
                         android:textSize="11sp"
                         android:textColor="#FFFFFF" />
 
@@ -178,7 +20,7 @@
                         android:background="@drawable/bg_glass_outline"
                         android:stateListAnimator="@null"
                         android:textAllCaps="false"
-                        android:text="২. নরম"
+                        android:text="২. আয়োড (নারী)"
                         android:textSize="11sp"
                         android:textColor="#0F172A" />
 
@@ -191,7 +33,7 @@
                         android:background="@drawable/bg_glass_outline"
                         android:stateListAnimator="@null"
                         android:textAllCaps="false"
-                        android:text="৩. গম্ভীর"
+                        android:text="৩. জেফির (নারী)"
                         android:textSize="11sp"
                         android:textColor="#0F172A" />
 
@@ -204,7 +46,7 @@
                         android:background="@drawable/bg_glass_outline"
                         android:stateListAnimator="@null"
                         android:textAllCaps="false"
-                        android:text="৪. ধীর ও স্পষ্ট"
+                        android:text="৪. পাক (পুরুষ)"
                         android:textSize="11sp"
                         android:textColor="#0F172A" />
 
@@ -216,202 +58,6 @@
                         android:background="@drawable/bg_glass_outline"
                         android:stateListAnimator="@null"
                         android:textAllCaps="false"
-                        android:text="৫. প্রাণবন্ত"
+                        android:text="৫. ক্যারন (পুরুষ)"
                         android:textSize="11sp"
                         android:textColor="#0F172A" />
-                </LinearLayout>
-            </HorizontalScrollView>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="4dp"
-                android:text="ব্যাকগ্রাউন্ড থিম বাছাই করুন"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:textColor="#334155" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnThemeSea"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:paddingHorizontal="12dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_glass_outline"
-                        android:stateListAnimator="@null"
-                        android:textAllCaps="false"
-                        android:text="সি-গ্লাস"
-                        android:textSize="11sp"
-                        android:textColor="#0F172A" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnThemeAurora"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:paddingHorizontal="12dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_glass_outline"
-                        android:stateListAnimator="@null"
-                        android:textAllCaps="false"
-                        android:text="অরোরা নীল"
-                        android:textSize="11sp"
-                        android:textColor="#0F172A" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnThemeRose"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:paddingHorizontal="12dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_glass_outline"
-                        android:stateListAnimator="@null"
-                        android:textAllCaps="false"
-                        android:text="রোজ"
-                        android:textSize="11sp"
-                        android:textColor="#0F172A" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnThemeGolden"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:paddingHorizontal="12dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_glass_outline"
-                        android:stateListAnimator="@null"
-                        android:textAllCaps="false"
-                        android:text="সোনালি"
-                        android:textSize="11sp"
-                        android:textColor="#0F172A" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnThemeMidnight"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:paddingHorizontal="12dp"
-                        android:background="@drawable/bg_glass_outline"
-                        android:stateListAnimator="@null"
-                        android:textAllCaps="false"
-                        android:text="রাতের ক্রিস্টাল"
-                        android:textSize="11sp"
-                        android:textColor="#0F172A" />
-                </LinearLayout>
-            </HorizontalScrollView>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="end"
-                android:paddingTop="8dp">
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btnSignOut"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:paddingHorizontal="16dp"
-                    android:background="@drawable/bg_glass_danger"
-                    android:stateListAnimator="@null"
-                    android:textAllCaps="false"
-                    android:text="সাইন আউট"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:textColor="#B91C1C"
-                    android:layout_marginEnd="8dp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btnSaveServer"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:paddingHorizontal="18dp"
-                    android:background="@drawable/bg_glass_primary"
-                    android:stateListAnimator="@null"
-                    android:textAllCaps="false"
-                    android:text="সেভ"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:textColor="#FFFFFF" />
-            </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
-
-    <!-- Conversation Scroll Area -->
-    <ScrollView
-        android:id="@+id/scrollChat"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/bg_glass_card"
-        android:elevation="3dp"
-        android:padding="16dp"
-        android:layout_marginBottom="10dp">
-
-        <TextView
-            android:id="@+id/tvConversation"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="আসসালামু আলাইকুম! আমি আপনার Android এআই বন্ধু। বলুন: “আমাকে একটা মজার গল্প শোনাও” অথবা “ইউটিউব খুলে দাও” বা “ক্যামেরা ওপেন করো”—আমি নিজেই অ্যাপ খুলে দেব!"
-            android:textSize="15sp"
-            android:lineSpacingExtra="4dp"
-            android:textColor="#0F172A" />
-    </ScrollView>
-
-    <!-- Text Input Row -->
-    <LinearLayout
-        android:id="@+id/inputRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingBottom="10dp">
-
-        <EditText
-            android:id="@+id/etMessage"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:hint="এখানে লিখুন..."
-            android:inputType="textCapSentences"
-            android:background="@drawable/bg_glass_input"
-            android:paddingHorizontal="14dp"
-            android:textSize="14sp"
-            android:textColor="#0F172A"
-            android:layout_marginEnd="8dp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnSend"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:paddingHorizontal="18dp"
-            android:background="@drawable/bg_glass_primary"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:text="পাঠান"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="#FFFFFF" />
-    </LinearLayout>
-
-    <!-- Big Voice Action Button -->
-    <androidx.appcompat.widget.AppCompatButton
-        android:id="@+id/btnSpeak"
-        android:layout_width="match_parent"
-        android:layout_height="54dp"
-        android:background="@drawable/bg_glass_primary"
-        android:stateListAnimator="@null"
-        android:textAllCaps="false"
-        android:text="মাইকে কথা বলুন"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="#FFFFFF" />
-</LinearLayout>
