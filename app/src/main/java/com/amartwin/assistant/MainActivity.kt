@@ -124,6 +124,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var isListening = false
     private var isVoiceSessionActive = false
     private var isWaitingForReply = false
+    private var isHttpInFlight = false
     private var serverUrl = DEFAULT_SERVER_URL
     private var autoPipEnabled = true
     private var suppressAutoPipOnce = false
@@ -152,6 +153,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (isVoiceSessionActive && isWaitingForReply && !isFinishing && !isDestroyed) {
             stopAllAudioPlayback()
             isWaitingForReply = false
+            isHttpInFlight = false
             needsRecognizerReset = true
             tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — আবার শুনছি..."
             scheduleRestartListening(450)
@@ -264,7 +266,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         autoPipEnabled = prefs.getBoolean(KEY_AUTO_PIP, true)
         selectedVoicePresetId = prefs.getInt(KEY_VOICE_PRESET_ID, 0).coerceIn(0, VOICE_PRESETS.lastIndex)
 
-        // আগে পুরোনো অ্যাপে auto_listen=false সেভ হয়ে থাকলে সেটাকে ঠিক করে true করে দেওয়া হচ্ছে
         prefs.edit().putBoolean(KEY_AUTO_LISTEN, true).apply()
 
         etServerUrl.setText(serverUrl)
@@ -962,6 +963,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         isVoiceSessionActive = false
         isListening = false
         isWaitingForReply = false
+        isHttpInFlight = false
         consecutiveMicErrors = 0
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         cancelReplyWatchdog()
@@ -1017,6 +1019,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun sendToAssistant(message: String) {
         isWaitingForReply = true
+        isHttpInFlight = true
         mainHandler.removeCallbacks(restartListenRunnable)
         stopAllAudioPlayback()
         try {
@@ -1096,6 +1099,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 if (code !in 200..299) {
                     runOnUiThread {
+                        isHttpInFlight = false
                         btnSend.isEnabled = true
                         tvStatus.text = "সার্ভার থেকে উত্তর পাওয়া যায়নি ($code)"
                         resumeListeningIfSessionActive(1500L)
@@ -1108,6 +1112,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val actions = json.optJSONArray("actions")
 
                 runOnUiThread {
+                    isHttpInFlight = false
                     history.add("user" to message)
                     history.add("assistant" to reply)
                     saveUserHistory()
@@ -1115,31 +1120,60 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     btnSend.isEnabled = true
                     appendMessage("টুইন", reply)
 
-                    var launchedAnyApp = false
+                    var hasLaunchAction = false
                     if (actions != null) {
                         for (i in 0 until actions.length()) {
                             val act = actions.optJSONObject(i) ?: continue
-                            if (act.optString("type") == "app_launch") {
-                                val data = act.optJSONObject("data") ?: continue
-                                suppressAutoPipOnce = true
-                                updatePipParams()
-                                val result = AppLauncherHelper.openAppAutomatically(
-                                    context = this@MainActivity,
-                                    rawAppKey = data.optString("appKey"),
-                                    displayName = data.optString("displayName"),
-                                    query = data.optString("query"),
-                                    fallbackUrl = data.optString("url")
-                                )
-                                launchedAnyApp = launchedAnyApp || result.opened
-                                tvStatus.text = result.message
+                            if (act.optString("type") == "app_launch" && act.optJSONObject("data") != null) {
+                                hasLaunchAction = true
+                                break
                             }
                         }
                     }
 
-                    if (launchedAnyApp) {
-                        stopVoiceSession("অ্যাপ চালু করা হচ্ছে...")
-                        speakReply(reply)
-                        Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
+                    if (hasLaunchAction) {
+                        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+                        val shouldEnterPip = isVoiceSessionActive &&
+                            autoPipEnabled &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !inPip
+
+                        if (shouldEnterPip) {
+                            suppressAutoPipOnce = false
+                            updatePipParams()
+                            enterMiniWindow()
+                        } else if (!isVoiceSessionActive) {
+                            suppressAutoPipOnce = true
+                            updatePipParams()
+                        }
+
+                        val delayMs = if (shouldEnterPip) 250L else 0L
+                        mainHandler.postDelayed({
+                            if (isFinishing || isDestroyed) return@postDelayed
+                            var launchedAnyApp = false
+                            if (actions != null) {
+                                for (i in 0 until actions.length()) {
+                                    val act = actions.optJSONObject(i) ?: continue
+                                    if (act.optString("type") == "app_launch") {
+                                        val data = act.optJSONObject("data") ?: continue
+                                        val result = AppLauncherHelper.openAppAutomatically(
+                                            context = this@MainActivity,
+                                            rawAppKey = data.optString("appKey"),
+                                            displayName = data.optString("displayName"),
+                                            query = data.optString("query"),
+                                            fallbackUrl = data.optString("url")
+                                        )
+                                        launchedAnyApp = launchedAnyApp || result.opened
+                                        tvStatus.text = result.message
+                                    }
+                                }
+                            }
+                            if (launchedAnyApp) {
+                                Toast.makeText(this@MainActivity, "অ্যাপ চালু করা হচ্ছে...", Toast.LENGTH_SHORT).show()
+                            }
+                            // ভয়েস আলাপ বন্ধ হবে না—উত্তর বলেই ছোট পর্দায় আবার শুনতে শুরু করবে!
+                            speakReply(reply)
+                        }, delayMs)
                     } else {
                         tvStatus.text = if (isVoiceSessionActive) {
                             "টুইন বলছে... শেষ হলেই আবার শুনবে"
@@ -1151,6 +1185,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    isHttpInFlight = false
                     btnSend.isEnabled = true
                     tvStatus.text = "ইন্টারনেট বা সার্ভার সংযোগ পরীক্ষা করুন"
                     appendMessage("সতর্কতা", "সার্ভারে যুক্ত হওয়া যায়নি (${e.javaClass.simpleName})। একটু পর আবার চেষ্টা করুন।")
@@ -1164,13 +1199,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onResume()
         suppressAutoPipOnce = false
         updatePipParams()
+        if (isVoiceSessionActive) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            updateVoiceButtonLabel()
+            val audioPlaying = try {
+                mediaPlayer?.isPlaying == true || tts?.isSpeaking == true
+            } catch (_: Exception) {
+                false
+            }
+            if (!audioPlaying && !isHttpInFlight && !isListening) {
+                isWaitingForReply = false
+                tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
+                needsRecognizerReset = true
+                scheduleRestartListening(450L)
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip && isVoiceSessionActive) {
-            stopVoiceSession("অ্যাপ বন্ধ থাকায় ভয়েস আলাপ থামানো হয়েছে")
+            // ভয়েস সেশন বন্ধ করা হবে না—শুধু ব্যাকগ্রাউন্ডে মাইক সাময়িক বিরতি নেবে,
+            // ফিরে এলেই (onResume) নিজেই আবার শুনতে শুরু করবে।
+            mainHandler.removeCallbacks(restartListenRunnable)
+            cancelReplyWatchdog()
+            try {
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {}
+            isListening = false
         }
     }
 
