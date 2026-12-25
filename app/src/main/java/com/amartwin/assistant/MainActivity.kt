@@ -1,8 +1,18 @@
 package com.amartwin.assistant
 
 import android.Manifest
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +21,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.util.Rational
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -40,19 +52,40 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
+    private data class VoicePreset(
+        val id: Int,
+        val label: String,
+        val pitch: Float,
+        val rate: Float,
+        val previewText: String
+    )
+
     companion object {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_AUTO_LISTEN = "auto_listen"
+        private const val KEY_AUTO_PIP = "auto_pip"
         private const val KEY_THEME_ID = "app_theme_id"
+        private const val KEY_VOICE_PRESET_ID = "voice_preset_id"
+        private const val ACTION_PIP_TOGGLE_VOICE = "com.amartwin.assistant.ACTION_PIP_TOGGLE_VOICE"
         private const val DEFAULT_SERVER_URL = "https://amar-twin-server.onrender.com"
         private const val DEFAULT_PERSONA_NAME = "Mostakim Ahamed"
         private const val PERSONA_NICKNAME = ""
         private const val PERSONA_TONE = "আন্তরিক ও ঘরোয়া"
         private const val PERSONA_STYLE = "স্বাভাবিক চলিত বাংলা"
         private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে ভাই, একটু পরে দেখছি"
+
+        private val VOICE_PRESETS = listOf(
+            VoicePreset(0, "স্বাভাবিক", 1.00f, 1.00f, "হ্যালো, আমি স্বাভাবিক কণ্ঠে কথা বলছি।"),
+            VoicePreset(1, "নরম", 1.24f, 0.96f, "হ্যালো, আমি নরম ও মিষ্টি কণ্ঠে কথা বলছি।"),
+            VoicePreset(2, "গম্ভীর", 0.78f, 0.94f, "হ্যালো, আমি গম্ভীর কণ্ঠে কথা বলছি।"),
+            VoicePreset(3, "ধীর ও স্পষ্ট", 0.96f, 0.80f, "হ্যালো, আমি ধীর ও স্পষ্ট কণ্ঠে কথা বলছি।"),
+            VoicePreset(4, "প্রাণবন্ত", 1.12f, 1.16f, "হ্যালো, আমি দ্রুত ও প্রাণবন্ত কণ্ঠে কথা বলছি!")
+        )
     }
 
     private lateinit var mainRootLayout: LinearLayout
+    private lateinit var headerBar: LinearLayout
+    private lateinit var inputRow: LinearLayout
     private lateinit var tvAppTitle: TextView
     private lateinit var tvAccount: TextView
     private lateinit var tvStatus: TextView
@@ -61,9 +94,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var etMessage: EditText
     private lateinit var btnSend: Button
     private lateinit var btnSpeak: Button
-    private lateinit var settingsPanel: LinearLayout
+    private lateinit var btnEnterPip: Button
+    private lateinit var settingsPanel: ScrollView
     private lateinit var etServerUrl: EditText
     private lateinit var cbAutoListen: CheckBox
+    private lateinit var cbAutoPip: CheckBox
+    private lateinit var voiceButtons: List<Button>
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -72,20 +108,44 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var bengaliVoices: List<Voice> = emptyList()
+    private var selectedVoicePresetId = 0
+
     private var isListening = false
     private var isVoiceSessionActive = false
     private var isWaitingForReply = false
     private var serverUrl = DEFAULT_SERVER_URL
     private var autoListenAfterReply = true
+    private var autoPipEnabled = true
+    private var suppressAutoPipOnce = false
 
     private var userUid = "guest"
     private var userEmail = ""
     private var userName = DEFAULT_PERSONA_NAME
     private var isGuest = true
 
+    private var initialLeft = 0
+    private var initialTop = 0
+    private var initialRight = 0
+    private var initialBottom = 0
+
     private val restartListenRunnable = Runnable {
         if (isVoiceSessionActive && !isWaitingForReply && !isListening) {
             startListeningInternal()
+        }
+    }
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_TOGGLE_VOICE) {
+                runOnUiThread {
+                    if (isVoiceSessionActive) {
+                        stopVoiceSession("ভয়েস আলাপ বন্ধ করা হয়েছে")
+                    } else {
+                        requestMicAndStartVoiceSession()
+                    }
+                }
+            }
         }
     }
 
@@ -104,18 +164,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         setContentView(R.layout.activity_main)
 
         mainRootLayout = findViewById(R.id.mainRootLayout)
-        val initialLeft = mainRootLayout.paddingLeft
-        val initialTop = mainRootLayout.paddingTop
-        val initialRight = mainRootLayout.paddingRight
-        val initialBottom = mainRootLayout.paddingBottom
+        headerBar = findViewById(R.id.headerBar)
+        inputRow = findViewById(R.id.inputRow)
+        initialLeft = mainRootLayout.paddingLeft
+        initialTop = mainRootLayout.paddingTop
+        initialRight = mainRootLayout.paddingRight
+        initialBottom = mainRootLayout.paddingBottom
+
         ViewCompat.setOnApplyWindowInsetsListener(mainRootLayout) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(
-                initialLeft + bars.left,
-                initialTop + bars.top,
-                initialRight + bars.right,
-                initialBottom + bars.bottom
-            )
+            val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+            if (inPip) {
+                val p = dp(6)
+                view.setPadding(p, p, p, p)
+            } else {
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                view.setPadding(
+                    initialLeft + bars.left,
+                    initialTop + bars.top,
+                    initialRight + bars.right,
+                    initialBottom + bars.bottom
+                )
+            }
             insets
         }
 
@@ -127,9 +196,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         etMessage = findViewById(R.id.etMessage)
         btnSend = findViewById(R.id.btnSend)
         btnSpeak = findViewById(R.id.btnSpeak)
+        btnEnterPip = findViewById(R.id.btnEnterPip)
         settingsPanel = findViewById(R.id.settingsPanel)
         etServerUrl = findViewById(R.id.etServerUrl)
         cbAutoListen = findViewById(R.id.cbAutoListen)
+        cbAutoPip = findViewById(R.id.cbAutoPip)
 
         val btnToggleSettings = findViewById<Button>(R.id.btnToggleSettings)
         val btnSaveServer = findViewById<Button>(R.id.btnSaveServer)
@@ -139,6 +210,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val btnThemeRose = findViewById<Button>(R.id.btnThemeRose)
         val btnThemeGolden = findViewById<Button>(R.id.btnThemeGolden)
         val btnThemeMidnight = findViewById<Button>(R.id.btnThemeMidnight)
+
+        voiceButtons = listOf(
+            findViewById(R.id.btnVoice1),
+            findViewById(R.id.btnVoice2),
+            findViewById(R.id.btnVoice3),
+            findViewById(R.id.btnVoice4),
+            findViewById(R.id.btnVoice5)
+        )
 
         val prefs = getSharedPreferences(LoginActivity.PREFS_NAME, MODE_PRIVATE)
         userUid = prefs.getString(LoginActivity.KEY_USER_UID, "guest") ?: "guest"
@@ -160,14 +239,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val savedUrl = prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
         serverUrl = if (savedUrl.contains("ais-dev-")) DEFAULT_SERVER_URL else savedUrl
         autoListenAfterReply = prefs.getBoolean(KEY_AUTO_LISTEN, true)
+        autoPipEnabled = prefs.getBoolean(KEY_AUTO_PIP, true)
+        selectedVoicePresetId = prefs.getInt(KEY_VOICE_PRESET_ID, 0).coerceIn(0, VOICE_PRESETS.lastIndex)
+
         etServerUrl.setText(serverUrl)
         cbAutoListen.isChecked = autoListenAfterReply
+        cbAutoPip.isChecked = autoPipEnabled
+        highlightVoiceButtons(selectedVoicePresetId)
 
         loadUserHistory()
 
         btnToggleSettings.setOnClickListener {
             settingsPanel.visibility =
                 if (settingsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+
+        btnEnterPip.setOnClickListener {
+            enterMiniWindow()
         }
 
         btnSaveServer.setOnClickListener {
@@ -178,15 +266,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             serverUrl = cleaned
             autoListenAfterReply = cbAutoListen.isChecked
+            autoPipEnabled = cbAutoPip.isChecked
             prefs.edit()
                 .putString(KEY_SERVER_URL, serverUrl)
                 .putBoolean(KEY_AUTO_LISTEN, autoListenAfterReply)
+                .putBoolean(KEY_AUTO_PIP, autoPipEnabled)
+                .putInt(KEY_VOICE_PRESET_ID, selectedVoicePresetId)
                 .apply()
+            updatePipParams()
             settingsPanel.visibility = View.GONE
             Toast.makeText(this, "সেটিংস সেভ হয়েছে।", Toast.LENGTH_SHORT).show()
         }
 
         btnSignOut.setOnClickListener {
+            suppressAutoPipOnce = true
+            updatePipParams()
             stopVoiceSession("সাইন আউট করা হয়েছে")
             performSignOut()
         }
@@ -194,6 +288,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         cbAutoListen.setOnCheckedChangeListener { _, checked ->
             autoListenAfterReply = checked
             prefs.edit().putBoolean(KEY_AUTO_LISTEN, checked).apply()
+        }
+
+        cbAutoPip.setOnCheckedChangeListener { _, checked ->
+            autoPipEnabled = checked
+            prefs.edit().putBoolean(KEY_AUTO_PIP, checked).apply()
+            updatePipParams()
+        }
+
+        voiceButtons.forEachIndexed { index, button ->
+            button.setOnClickListener {
+                selectedVoicePresetId = index
+                prefs.edit().putInt(KEY_VOICE_PRESET_ID, index).apply()
+                highlightVoiceButtons(index)
+                applyVoicePreset(index, speakPreview = true)
+            }
         }
 
         btnSend.setOnClickListener {
@@ -229,46 +338,230 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            IntentFilter(ACTION_PIP_TOGGLE_VOICE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
         tts = TextToSpeech(this, this)
         initSpeechRecognizer()
+        updatePipParams()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun highlightVoiceButtons(activeIndex: Int) {
+        voiceButtons.forEachIndexed { index, button ->
+            if (index == activeIndex) {
+                button.setBackgroundResource(R.drawable.bg_glass_primary)
+                button.setTextColor(Color.WHITE)
+            } else {
+                button.setBackgroundResource(R.drawable.bg_glass_outline)
+                button.setTextColor(Color.parseColor("#0F172A"))
+            }
+        }
+    }
+
+    private fun refreshBengaliVoices() {
+        try {
+            val allVoices = tts?.voices ?: return
+            bengaliVoices = allVoices
+                .filter { v ->
+                    val lang = v.locale?.language?.lowercase(Locale.ROOT).orEmpty()
+                    val notInstalled = v.features?.contains("notInstalled") == true
+                    lang == "bn" && !notInstalled
+                }
+                .sortedWith(
+                    compareBy<Voice>(
+                        { if (it.locale?.country?.equals("BD", ignoreCase = true) == true) 0 else 1 },
+                        { if (it.isNetworkConnectionRequired) 1 else 0 },
+                        { it.name }
+                    )
+                )
+        } catch (_: Exception) {
+            bengaliVoices = emptyList()
+        }
+    }
+
+    private fun applyVoicePreset(presetId: Int, speakPreview: Boolean) {
+        val preset = VOICE_PRESETS.getOrElse(presetId) { VOICE_PRESETS[0] }
+        if (!ttsReady) {
+            if (speakPreview) {
+                Toast.makeText(this, "ভয়েস ইঞ্জিন প্রস্তুত হচ্ছে—একটু পর আবার চাপুন।", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        try {
+            if (bengaliVoices.isNotEmpty()) {
+                val chosenVoice = bengaliVoices[presetId % bengaliVoices.size]
+                tts?.setVoice(chosenVoice)
+            } else {
+                val bd = tts?.setLanguage(Locale("bn", "BD"))
+                if (bd == TextToSpeech.LANG_MISSING_DATA || bd == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.setLanguage(Locale("bn", "IN"))
+                }
+            }
+            tts?.setPitch(preset.pitch)
+            tts?.setSpeechRate(preset.rate)
+            if (speakPreview) {
+                tvStatus.text = "ভয়েস সেট হয়েছে: ${preset.label}"
+                val params = Bundle()
+                tts?.speak(preset.previewText, TextToSpeech.QUEUE_FLUSH, params, "voice_preview")
+            }
+        } catch (_: Exception) {
+            if (speakPreview) {
+                tvStatus.text = "ভয়েস পরিবর্তন করা যায়নি"
+            }
+        }
+    }
+
+    private fun buildPipParams(): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(4, 5))
+
+        val toggleIntent = Intent(ACTION_PIP_TOGGLE_VOICE).setPackage(packageName)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            1001,
+            toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (isVoiceSessionActive) "বন্ধ করুন" else "কথা বলুন"
+        val iconRes = if (isVoiceSessionActive) {
+            android.R.drawable.ic_media_pause
+        } else {
+            android.R.drawable.ic_btn_speak_now
+        }
+        val action = RemoteAction(
+            Icon.createWithResource(this, iconRes),
+            title,
+            title,
+            pendingIntent
+        )
+        builder.setActions(listOf(action))
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoPipEnabled && !suppressAutoPipOnce)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                buildPipParams()?.let { setPictureInPictureParams(it) }
+            } catch (_: Exception) {
+                // ignore PiP param edge cases on unsupported ROMs
+            }
+        }
+    }
+
+    private fun enterMiniWindow() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Toast.makeText(this, "এই ফোনে ছোট পর্দা (PiP) সুবিধা সমর্থিত নয়।", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            settingsPanel.visibility = View.GONE
+            val params = buildPipParams() ?: return
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            Toast.makeText(this, "ফোনের সেটিংস থেকে Picture-in-Picture চালু করুন।", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyPipUi(inPip: Boolean) {
+        if (inPip) {
+            headerBar.visibility = View.GONE
+            settingsPanel.visibility = View.GONE
+            inputRow.visibility = View.GONE
+            tvStatus.textSize = 10f
+            tvConversation.textSize = 11f
+            scrollChat.setPadding(dp(8), dp(8), dp(8), dp(8))
+            btnSpeak.layoutParams.height = dp(36)
+            btnSpeak.textSize = 11f
+        } else {
+            headerBar.visibility = View.VISIBLE
+            inputRow.visibility = View.VISIBLE
+            tvStatus.textSize = 12f
+            tvConversation.textSize = 15f
+            scrollChat.setPadding(dp(16), dp(16), dp(16), dp(16))
+            btnSpeak.layoutParams.height = dp(54)
+            btnSpeak.textSize = 16f
+        }
+        btnSpeak.requestLayout()
+        updateVoiceButtonLabel()
+        ViewCompat.requestApplyInsets(mainRootLayout)
+        scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun updateVoiceButtonLabel() {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        btnSpeak.text = if (isVoiceSessionActive) {
+            if (inPip) "বন্ধ করুন" else "ভয়েস আলাপ বন্ধ করুন"
+        } else {
+            if (inPip) "মাইক চালু" else "মাইকে কথা বলুন"
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (autoPipEnabled && !suppressAutoPipOnce &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        ) {
+            enterMiniWindow()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        applyPipUi(isInPictureInPictureMode)
     }
 
     private fun applySelectedTheme(themeId: String) {
         when (themeId) {
             "aurora-twilight" -> {
                 mainRootLayout.setBackgroundResource(R.drawable.bg_theme_aurora)
-                window.statusBarColor = android.graphics.Color.parseColor("#E3ECFC")
-                tvAppTitle.setTextColor(android.graphics.Color.parseColor("#0F172A"))
-                tvAccount.setTextColor(android.graphics.Color.parseColor("#475569"))
-                tvStatus.setTextColor(android.graphics.Color.parseColor("#0369A1"))
+                window.statusBarColor = Color.parseColor("#E3ECFC")
+                tvAppTitle.setTextColor(Color.parseColor("#0F172A"))
+                tvAccount.setTextColor(Color.parseColor("#475569"))
+                tvStatus.setTextColor(Color.parseColor("#0369A1"))
             }
             "rose-quartz" -> {
                 mainRootLayout.setBackgroundResource(R.drawable.bg_theme_rose)
-                window.statusBarColor = android.graphics.Color.parseColor("#F9E9F2")
-                tvAppTitle.setTextColor(android.graphics.Color.parseColor("#0F172A"))
-                tvAccount.setTextColor(android.graphics.Color.parseColor("#475569"))
-                tvStatus.setTextColor(android.graphics.Color.parseColor("#BE185D"))
+                window.statusBarColor = Color.parseColor("#F9E9F2")
+                tvAppTitle.setTextColor(Color.parseColor("#0F172A"))
+                tvAccount.setTextColor(Color.parseColor("#475569"))
+                tvStatus.setTextColor(Color.parseColor("#BE185D"))
             }
             "golden-dew" -> {
                 mainRootLayout.setBackgroundResource(R.drawable.bg_theme_golden)
-                window.statusBarColor = android.graphics.Color.parseColor("#F1F6EA")
-                tvAppTitle.setTextColor(android.graphics.Color.parseColor("#0F172A"))
-                tvAccount.setTextColor(android.graphics.Color.parseColor("#475569"))
-                tvStatus.setTextColor(android.graphics.Color.parseColor("#B45309"))
+                window.statusBarColor = Color.parseColor("#F1F6EA")
+                tvAppTitle.setTextColor(Color.parseColor("#0F172A"))
+                tvAccount.setTextColor(Color.parseColor("#475569"))
+                tvStatus.setTextColor(Color.parseColor("#B45309"))
             }
             "midnight-glass" -> {
                 mainRootLayout.setBackgroundResource(R.drawable.bg_theme_midnight)
-                window.statusBarColor = android.graphics.Color.parseColor("#06121D")
-                tvAppTitle.setTextColor(android.graphics.Color.parseColor("#F1F5F9"))
-                tvAccount.setTextColor(android.graphics.Color.parseColor("#CBD5E1"))
-                tvStatus.setTextColor(android.graphics.Color.parseColor("#5EEAD4"))
+                window.statusBarColor = Color.parseColor("#06121D")
+                tvAppTitle.setTextColor(Color.parseColor("#F1F5F9"))
+                tvAccount.setTextColor(Color.parseColor("#CBD5E1"))
+                tvStatus.setTextColor(Color.parseColor("#5EEAD4"))
             }
             else -> {
                 mainRootLayout.setBackgroundResource(R.drawable.bg_glass_background)
-                window.statusBarColor = android.graphics.Color.parseColor("#EAF3F8")
-                tvAppTitle.setTextColor(android.graphics.Color.parseColor("#0F172A"))
-                tvAccount.setTextColor(android.graphics.Color.parseColor("#64748B"))
-                tvStatus.setTextColor(android.graphics.Color.parseColor("#0F766E"))
+                window.statusBarColor = Color.parseColor("#EAF3F8")
+                tvAppTitle.setTextColor(Color.parseColor("#0F172A"))
+                tvAccount.setTextColor(Color.parseColor("#64748B"))
+                tvStatus.setTextColor(Color.parseColor("#0F766E"))
             }
         }
     }
@@ -358,18 +651,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     bnInResult != TextToSpeech.LANG_NOT_SUPPORTED
             }
             ttsReady = ready
-            if (!ttsReady) {
+            if (ttsReady) {
+                refreshBengaliVoices()
+                applyVoicePreset(selectedVoicePresetId, speakPreview = false)
+            } else {
                 runOnUiThread {
                     tvStatus.text = "ফোনের TTS সেটিংস থেকে বাংলা ভয়েস ডাউনলোড করুন"
                 }
             }
+
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == "reply") {
                         runOnUiThread {
                             isWaitingForReply = false
-                            if (isVoiceSessionActive) {
+                            if (isVoiceSessionActive && autoListenAfterReply) {
                                 scheduleRestartListening(400)
                             }
                         }
@@ -380,7 +677,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     if (utteranceId == "reply") {
                         runOnUiThread {
                             isWaitingForReply = false
-                            if (isVoiceSessionActive) {
+                            if (isVoiceSessionActive && autoListenAfterReply) {
                                 scheduleRestartListening(500)
                             }
                         }
@@ -407,7 +704,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
-                    btnSpeak.text = "ভয়েস আলাপ বন্ধ করুন"
+                    updateVoiceButtonLabel()
                     tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
                 }
                 override fun onBeginningOfSpeech() {}
@@ -419,7 +716,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onError(error: Int) {
                     isListening = false
                     if (!isVoiceSessionActive) {
-                        btnSpeak.text = "মাইকে কথা বলুন"
+                        updateVoiceButtonLabel()
                         return
                     }
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
@@ -446,7 +743,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — আবার বলুন..."
                         scheduleRestartListening(450)
                     } else {
-                        btnSpeak.text = "মাইকে কথা বলুন"
+                        updateVoiceButtonLabel()
                         tvStatus.text = "কথা স্পষ্ট শোনা যায়নি, আবার বলুন"
                     }
                 }
@@ -473,7 +770,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         isWaitingForReply = false
         mainHandler.removeCallbacks(restartListenRunnable)
         tts?.stop()
-        btnSpeak.text = "ভয়েস আলাপ বন্ধ করুন"
+        updateVoiceButtonLabel()
+        updatePipParams()
         tvStatus.text = "সরাসরি ভয়েস আলাপ চালু — বাংলায় বলুন..."
         startListeningInternal()
     }
@@ -489,7 +787,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try {
             tts?.stop()
         } catch (_: Exception) {}
-        btnSpeak.text = "মাইকে কথা বলুন"
+        updateVoiceButtonLabel()
+        updatePipParams()
         tvStatus.text = statusText
     }
 
@@ -524,16 +823,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun speakReply(text: String) {
         if (!ttsReady) {
             isWaitingForReply = false
-            if (isVoiceSessionActive) {
+            if (isVoiceSessionActive && autoListenAfterReply) {
                 scheduleRestartListening(1200)
             }
             return
         }
+        applyVoicePreset(selectedVoicePresetId, speakPreview = false)
         val params = Bundle()
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "reply")
         if (result != TextToSpeech.SUCCESS) {
             isWaitingForReply = false
-            if (isVoiceSessionActive) {
+            if (isVoiceSessionActive && autoListenAfterReply) {
                 scheduleRestartListening(800)
             }
         }
@@ -621,7 +921,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         btnSend.isEnabled = true
                         isWaitingForReply = false
                         tvStatus.text = "সার্ভার থেকে উত্তর পাওয়া যায়নি ($code)"
-                        if (isVoiceSessionActive) {
+                        if (isVoiceSessionActive && autoListenAfterReply) {
                             scheduleRestartListening(1500)
                         }
                     }
@@ -646,6 +946,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             val act = actions.optJSONObject(i) ?: continue
                             if (act.optString("type") == "app_launch") {
                                 val data = act.optJSONObject("data") ?: continue
+                                suppressAutoPipOnce = true
+                                updatePipParams()
                                 val result = AppLauncherHelper.openAppAutomatically(
                                     context = this@MainActivity,
                                     rawAppKey = data.optString("appKey"),
@@ -678,7 +980,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     isWaitingForReply = false
                     tvStatus.text = "ইন্টারনেট বা সার্ভার সংযোগ পরীক্ষা করুন"
                     appendMessage("সতর্কতা", "সার্ভারে যুক্ত হওয়া যায়নি (${e.javaClass.simpleName})। একটু পর আবার চেষ্টা করুন।")
-                    if (isVoiceSessionActive) {
+                    if (isVoiceSessionActive && autoListenAfterReply) {
                         scheduleRestartListening(2000)
                     }
                 }
@@ -686,15 +988,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (isVoiceSessionActive) {
-            stopVoiceSession("অ্যাপ ব্যাকগ্রাউন্ডে যাওয়ায় ভয়েস আলাপ থামানো হয়েছে")
+    override fun onResume() {
+        super.onResume()
+        suppressAutoPipOnce = false
+        updatePipParams()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip && isVoiceSessionActive) {
+            stopVoiceSession("অ্যাপ বন্ধ থাকায় ভয়েস আলাপ থামানো হয়েছে")
         }
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(restartListenRunnable)
+        try {
+            unregisterReceiver(pipActionReceiver)
+        } catch (_: Exception) {}
         speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
