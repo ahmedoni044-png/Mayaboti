@@ -66,11 +66,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Main Assistant Screen -->
+        <!-- Main Assistant Screen with Picture-in-Picture (Mini Floating Window) -->
         <activity
             android:name=".MainActivity"
             android:exported="false"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:windowSoftInputMode="adjustResize" />
-
     </application>
+
 </manifest>
