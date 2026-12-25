@@ -89,7 +89,7 @@ class LoginActivity : AppCompatActivity() {
 
         if (isFirebaseConfigured()) {
             val currentUser = FirebaseAuth.getInstance().currentUser
-            if (currentUser != null && currentUser.emailVerified) {
+            if (currentUser != null && currentUser.isEmailVerified) {
                 saveSession(
                     uid = currentUser.uid,
                     email = currentUser.email.orEmpty(),
