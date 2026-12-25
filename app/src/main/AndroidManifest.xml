@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Android 11+ এ ফোনের অন্যান্য অ্যাপ খুঁজে বের করে সরাসরি খোলার অনুমতি -->
+    <!-- Android 11+ এ ফোনের অন্যান্য অ্যাপ ও TTS ভয়েস ইঞ্জিন খুঁজে বের করার অনুমতি -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -31,6 +31,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.tts" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
