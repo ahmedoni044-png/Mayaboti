@@ -100,7 +100,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="আপনার আমার টুইন সার্ভার লিংক (API Key লাগবে না)"
+                android:text="আপনার মায়াবতী সার্ভার লিংক (API Key লাগবে না)"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:textColor="#334155"
@@ -146,6 +146,19 @@
                 android:stateListAnimator="@null"
                 android:textAllCaps="false"
                 android:text="Accessibility চালু করুন (অ্যাপ বন্ধ করার অনুমতি)"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="#0F172A" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnNotificationSettings"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/bg_glass_outline"
+                android:stateListAnimator="@null"
+                android:textAllCaps="false"
+                android:text="নোটিফিকেশন অনুমতি (WhatsApp/Gmail পড়া)"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:textColor="#0F172A" />
@@ -330,6 +343,20 @@
                 android:paddingTop="8dp">
 
                 <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnClearChat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:paddingHorizontal="14dp"
+                    android:background="@drawable/bg_glass_outline"
+                    android:stateListAnimator="@null"
+                    android:textAllCaps="false"
+                    android:text="চ্যাট মুছুন"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="#0F172A"
+                    android:layout_marginEnd="8dp" />
+
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btnSignOut"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
@@ -374,7 +401,7 @@
             android:id="@+id/tvConversation"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="আসসালামু আলাইকুম! আমি আপনার Android এআই বন্ধু। বলুন: “আমাকে একটা মজার গল্প শোনাও” অথবা “ইউটিউব খুলে দাও” বা “ইউটিউব বন্ধ করো”—আমি নিজেই করে দেব!"
+            android:text="আসসালামু আলাইকুম! আমি মায়াবতী। বলুন: “আমার হোয়াটসঅ্যাপ চেক করো”, “আমার মতো করে একটা ইমেইল ড্রাফট করো”, “আম্মুকে কল দাও” অথবা “ইউটিউব খুলে দাও”!"
             android:textSize="15sp"
             android:lineSpacingExtra="4dp"
             android:textColor="#0F172A" />
@@ -428,4 +455,5 @@
         android:textSize="16sp"
         android:textStyle="bold"
         android:textColor="#FFFFFF" />
+
 </LinearLayout>
