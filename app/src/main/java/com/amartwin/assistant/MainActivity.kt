@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         private const val PERSONA_TONE = "আন্তরিক ও ঘরোয়া"
         private const val PERSONA_STYLE = "স্বাভাবিক চলিত বাংলা"
         private const val PERSONA_PHRASES = "আসসালামু আলাইকুম, ইনশাআল্লাহ, ঠিক আছে, একটু পরে দেখছি"
+        private const val WELCOME_TEXT =
+            "আসসালামু আলাইকুম! আমি মায়াবতী। বলুন: “আমার হোয়াটসঅ্যাপ চেক করো”, “আমার মতো করে একটা ইমেইল ড্রাফট করো”, “আম্মুকে কল দাও” অথবা “ইউটিউব খুলে দাও”!"
 
         private val VOICE_PRESETS = listOf(
             VoicePreset(0, "Kore", "কোরে (নারী)", 0.96f, 1.05f, 1.02f, 1.04f, "আসসালামু আলাইকুম, আমি মায়াবতী। আমি স্পষ্ট ও স্মার্ট তরুণী কণ্ঠে কথা বলবো।"),
@@ -110,6 +112,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var btnSpeak: Button
     private lateinit var btnEnterPip: Button
     private lateinit var btnAccessibilitySettings: Button
+    private lateinit var btnNotificationSettings: Button
     private lateinit var settingsPanel: ScrollView
     private lateinit var etServerUrl: EditText
     private lateinit var cbAutoListen: CheckBox
@@ -272,12 +275,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnSpeak = findViewById(R.id.btnSpeak)
         btnEnterPip = findViewById(R.id.btnEnterPip)
         btnAccessibilitySettings = findViewById(R.id.btnAccessibilitySettings)
+        btnNotificationSettings = findViewById(R.id.btnNotificationSettings)
         settingsPanel = findViewById(R.id.settingsPanel)
         etServerUrl = findViewById(R.id.etServerUrl)
         cbAutoListen = findViewById(R.id.cbAutoListen)
         cbAutoPip = findViewById(R.id.cbAutoPip)
 
         val btnToggleSettings = findViewById<Button>(R.id.btnToggleSettings)
+        val btnClearChat = findViewById<Button>(R.id.btnClearChat)
         val btnSaveServer = findViewById<Button>(R.id.btnSaveServer)
         val btnSignOut = findViewById<Button>(R.id.btnSignOut)
         val btnThemeSea = findViewById<Button>(R.id.btnThemeSea)
@@ -320,11 +325,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         cbAutoListen.isChecked = true
         cbAutoPip.isChecked = autoPipEnabled
         highlightVoiceButtons(selectedVoicePresetId)
-        updateAccessibilityButtonLabel()
+        updatePermissionButtonLabels()
         loadUserHistory()
 
         btnToggleSettings.setOnClickListener {
-            updateAccessibilityButtonLabel()
+            updatePermissionButtonLabels()
             settingsPanel.visibility =
                 if (settingsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
@@ -342,6 +347,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 "Downloaded Apps / Installed Services → 'আমার টুইন' চালু করুন।",
                 Toast.LENGTH_LONG
             ).show()
+        }
+
+        btnNotificationSettings.setOnClickListener {
+            suppressAutoPipOnce = true
+            updatePipParams()
+            TwinNotificationListener.openNotificationSettings(this)
+            Toast.makeText(
+                this,
+                "তালিকা থেকে 'আমার টুইন' চালু করে দিন (WhatsApp/Gmail পড়ার জন্য)।",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        btnClearChat.setOnClickListener {
+            history.clear()
+            prefs.edit().remove(historyPrefKey()).apply()
+            tvConversation.text = WELCOME_TEXT
+            tvStatus.text = "চ্যাট মুছে ফেলা হয়েছে"
+            settingsPanel.visibility = View.GONE
+            Toast.makeText(this, "চ্যাট হিস্ট্রি মুছে ফেলা হয়েছে।", Toast.LENGTH_SHORT).show()
         }
 
         btnSaveServer.setOnClickListener {
@@ -442,13 +467,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         updatePipParams()
     }
 
-    private fun updateAccessibilityButtonLabel() {
-        val enabled = TwinAccessibilityService.isServiceConnected()
-        btnAccessibilitySettings.text = if (enabled) {
+    private fun updatePermissionButtonLabels() {
+        val accEnabled = TwinAccessibilityService.isServiceConnected()
+        btnAccessibilitySettings.text = if (accEnabled) {
             "Accessibility চালু আছে (অ্যাপ বন্ধ সক্রিয়)"
         } else {
             "Accessibility চালু করুন (অ্যাপ বন্ধ করার অনুমতি)"
         }
+        val notifEnabled = TwinNotificationListener.isEnabled(this)
+        btnNotificationSettings.text = if (notifEnabled) {
+            "নোটিফিকেশন রিডার চালু আছে (WhatsApp/Gmail)"
+        } else {
+            "নোটিফিকেশন অনুমতি (WhatsApp/Gmail পড়া)"
+        }
+    }
+
+    private fun shouldAttachNotifications(message: String): Boolean {
+        val lower = message.lowercase()
+        val keywords = listOf(
+            "whatsapp", "হোয়াটসঅ্যাপ", "হোয়াটসঅ্যাপ", "ওয়াটসঅ্যাপ",
+            "gmail", "জিমেইল", "ইমেইল", "মেইল", "email", "mail", "inbox",
+            "sms", "মেসেজ", "বার্তা", "message", "notification", "নোটিফিকেশন",
+            "গুরুত্বপূর্ণ", "সামারি", "summary", "check", "চেক", "অপঠিত", "unread"
+        )
+        return keywords.any { lower.contains(it) }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -1116,24 +1158,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val endpoint = "$serverUrl/api/twin/chat"
         val snapshotHistory = history.takeLast(4).toList()
+        val recentNotifications = if (shouldAttachNotifications(message)) {
+            TwinNotificationListener.getRecentNotificationsJson(this, 20)
+        } else {
+            null
+        }
 
         if (!isGuest && FirebaseApp.getApps(this).isNotEmpty()) {
             val currentUser = FirebaseAuth.getInstance().currentUser
             if (currentUser != null) {
                 currentUser.getIdToken(false).addOnCompleteListener { tokenTask ->
                     val idToken = if (tokenTask.isSuccessful) tokenTask.result?.token else null
-                    dispatchChatRequest(endpoint, message, snapshotHistory, idToken)
+                    dispatchChatRequest(endpoint, message, snapshotHistory, recentNotifications, idToken)
                 }
                 return
             }
         }
-        dispatchChatRequest(endpoint, message, snapshotHistory, null)
+        dispatchChatRequest(endpoint, message, snapshotHistory, recentNotifications, null)
     }
 
     private fun dispatchChatRequest(
         endpoint: String,
         message: String,
         snapshotHistory: List<Pair<String, String>>,
+        recentNotifications: JSONArray?,
         idToken: String?
     ) {
         executor.execute {
@@ -1155,6 +1203,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         })
                     }
                     put("history", historyArr)
+                    if (recentNotifications != null && recentNotifications.length() > 0) {
+                        put("notifications", recentNotifications)
+                    }
                 }
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -1321,7 +1372,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onResume()
         suppressAutoPipOnce = false
         updatePipParams()
-        updateAccessibilityButtonLabel()
+        updatePermissionButtonLabels()
         if (isVoiceSessionActive) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             updateVoiceButtonLabel()
