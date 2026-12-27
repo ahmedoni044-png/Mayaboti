@@ -78,7 +78,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "ক্যামেরা খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "settings", "setting", "সেটিংস" -> {
                 val intent = Intent(Settings.ACTION_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -87,7 +86,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "ফোনের সেটিংস খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "wifi", "wifi_settings" -> {
                 val intent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -96,7 +94,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "Wi-Fi সেটিংস খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "bluetooth", "bluetooth_settings" -> {
                 val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -105,7 +102,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "Bluetooth সেটিংস খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "alarm", "clock", "অ্যালার্ম", "ঘড়ি" -> {
                 val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -114,7 +110,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "অ্যালার্ম অ্যাপ খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "calculator", "ক্যালকুলেটর" -> {
                 val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -123,7 +118,6 @@ object AppLauncherHelper {
                     return LaunchResult(true, "ক্যালকুলেটর খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "calendar", "ক্যালেন্ডার" -> {
                 val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -132,11 +126,9 @@ object AppLauncherHelper {
                     return LaunchResult(true, "ক্যালেন্ডার খুলে দেওয়া হয়েছে।")
                 }
             }
-
             "phone", "dialer", "ফোন" -> {
                 return handleDialOrContactCall(context, cleanQuery)
             }
-
             "sms", "message", "মেসেজ" -> {
                 val uri = if (cleanQuery.isNotEmpty()) {
                     Uri.parse("sms:?body=${Uri.encode(cleanQuery)}")
@@ -148,6 +140,31 @@ object AppLauncherHelper {
                 }
                 if (tryStart(context, intent)) {
                     return LaunchResult(true, "মেসেজ অ্যাপ খুলে দেওয়া হয়েছে।")
+                }
+            }
+            "email", "gmail", "ইমেইল", "জিমেইল" -> {
+                if (cleanQuery.isNotEmpty()) {
+                    val parts = cleanQuery.split("|||", limit = 2)
+                    val subject = if (parts.size == 2) parts[0].trim() else ""
+                    val body = if (parts.size == 2) parts[1].trim() else cleanQuery
+
+                    val gmailCompose = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+                        if (subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, body)
+                        setPackage("com.google.android.gm")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (tryStart(context, gmailCompose)) {
+                        return LaunchResult(true, "Gmail-এ ইমেইল ড্রাফট খুলে দেওয়া হয়েছে।")
+                    }
+                    val anyMailCompose = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+                        if (subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, body)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (tryStart(context, anyMailCompose)) {
+                        return LaunchResult(true, "ইমেইল ড্রাফট খুলে দেওয়া হয়েছে।")
+                    }
                 }
             }
         }
@@ -200,7 +217,6 @@ object AppLauncherHelper {
         if (digits.length >= 3) {
             return placeCallOrDial(context, digits, digits)
         }
-
         if (query.isEmpty()) {
             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -211,7 +227,6 @@ object AppLauncherHelper {
                 LaunchResult(false, "ফোন ডায়ালার খোলা যায়নি।")
             }
         }
-
         val hasContacts = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_CONTACTS
@@ -223,12 +238,10 @@ object AppLauncherHelper {
                 needsContactPermission = true
             )
         }
-
         val match = findContactNumberByName(context, query)
         if (match != null) {
             return placeCallOrDial(context, match.second, match.first)
         }
-
         return LaunchResult(false, "কন্টাক্টে '$query' নামটি খুঁজে পাওয়া যায়নি।")
     }
 
@@ -238,7 +251,6 @@ object AppLauncherHelper {
             context,
             Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
-
         if (hasCallPermission) {
             val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$cleanNum")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -247,7 +259,6 @@ object AppLauncherHelper {
                 return LaunchResult(true, "$displayName-কে কল করা হচ্ছে...")
             }
         }
-
         val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanNum")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -264,7 +275,6 @@ object AppLauncherHelper {
             .trim()
             .ifEmpty { rawName.trim() }
             .lowercase()
-
         val result = linkedSetOf(cleaned, rawName.trim().lowercase())
         for (group in CONTACT_ALIAS_GROUPS) {
             if (group.any { alias -> cleaned == alias || cleaned.contains(alias) }) {
@@ -323,7 +333,6 @@ object AppLauncherHelper {
         val candidates = pm.queryIntentActivities(mainIntent, 0)
         val normalizedLabel = label.lowercase()
         val normalizedKey = key.replace("_", " ")
-
         val match = candidates.firstOrNull { info ->
             val appLabel = info.loadLabel(pm).toString().lowercase()
             appLabel == normalizedLabel ||
@@ -331,7 +340,6 @@ object AppLauncherHelper {
                 (normalizedLabel.length >= 3 && appLabel.contains(normalizedLabel)) ||
                 (normalizedKey.length >= 3 && appLabel.contains(normalizedKey))
         } ?: return false
-
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             setClassName(match.activityInfo.packageName, match.activityInfo.name)
